@@ -10,6 +10,14 @@ Exit 0 = clean, 1 = at least one violation (printed as file:line: rule: sentence
 EVERY rule runs on EVERY doc it scans (skills, status docs, notes, JSON profile). There are no doc-specific subsets. The only exemptions
 are the hub's own H5, spend and regeneration-cap definitions (the sources; skipped wherever the hub file is passed, as a skill or as a notes doc), and, for rule D, the gate-results file (it holds the list).
 
+KEYWORD AID, NOT A PROOF: this lint catches the listed phrases and their common forms, not every rewording. The binding posting rule is
+structural: the bot never posts or publishes, and the owner's own tap on an approval card is the only way anything goes public.
+Details of what it catches: the hub's H5 must be the exact full line; the exact H5 sentence with an added exception, timing or default
+(EXCEPTION_WORDS) is a violation; repost, reupload, republish, crosspost, autopost and auto-publish count as posting words; "schedule it on
+YouTube", "make it public" and "release it to the channel" count too; a pointer to H5 that says "automatically" or "right away" is a
+violation; the hub's regeneration-cap block is linted sentence by sentence; mapping.md and models/ folders are linted; a --notes path
+with no doc file is NOT RUN. One structural sentence (STRUCT_SENTENCE) is allowed word for word.
+
 Canonical sentences (the CANON block below is the one place they live):
   H5 posting rule:  "Never posts or uploads without the owner's explicit yes on that exact post"
   Spend rule:       "The yes covers the shown estimate: the billed amount may be lower, and is never higher without a new yes."
@@ -51,7 +59,9 @@ SPEND_STRONG = re.compile(r"(\byes\s+covers\b|\bcovers\s+(the|that|this)\s+(show
 SPEND_TOLERANCE = re.compile(r"(±|\+/-|plus or minus|within|up to|tolerance of|tolerance)\s*\d+(\.\d+)?\s*(%|percent)|\d+(\.\d+)?\s*(%|percent)\s+(over|above|more than)\b", re.I)
 SPEND_TERMS = re.compile(r"\b(cost|credits?|spend|spent|bill|billed|total|price|amount|dollars?)\b", re.I)
 SPEND_WEAK = re.compile(r"\b(yes|approval|approve\w*|go-ahead)\b[^.]{0,45}\b(on|for|to)\b[^.]{0,25}\b(total|estimate)\b", re.I)
-POST_WORDS = re.compile(r"\b(post|posts|posted|posting|publish|publishes|published|publishing|share|shares|shared|sharing|upload|uploads|uploaded|uploading|tweet|tweets|tweeted|tweeting|(go|goes|going|went)\s+(live|public))\b", re.I)
+POST_WORDS = re.compile(r"\b(?:re-?|cross-?|auto-?)?(post|posts|posted|posting|publish|publishes|published|publishing|share|shares|shared|sharing|upload|uploads|uploaded|uploading|tweet|tweets|tweeted|tweeting|(go|goes|going|went)\s+(live|public))\b", re.I)
+# posting by another name: "schedule it on the channel", "make it public", "release it to the channel" (a keyword aid, like every list here)
+POST_SYNONYMS = re.compile(r"\b(schedul\w*|push\w*)\b[^.;]{0,40}\b(youtube|tiktok|instagram|channel|social|public)\b|\breleas\w*\b[^.;]{0,40}\b(to|on|onto|for)\s+(the |a |your |his |her |its )?(channel|youtube|tiktok|instagram|public|social)\b|\bmak\w+\s+(it|them|this|that|the \w+)\s+(public|live)\b", re.I)
 RETRY_WORDS = re.compile(r"\b(regenerat\w*|retak\w+|retry|retries|retrying|redo|redoes|redone|re-?roll\w*|re-?generat\w*|another takes?|new takes?)\b", re.I)
 SPEND_WORDS = re.compile(r"\bexact(ly)?[\s-]+((credit|dollar|money|price)(\s+or\s+\w+)*[\s-]+)?(total|cost|costs|price|prices|amount|spend|bill|action and (the )?total)\b", re.I)
 # A pointer is only a pointer: "(hub H5)", "see hub H5", "per hub H5", "hub H5 applies". It must not restate the rule in other
@@ -59,8 +69,8 @@ SPEND_WORDS = re.compile(r"\bexact(ly)?[\s-]+((credit|dollar|money|price)(\s+or\
 H5_POINTER = re.compile(r"(\((see )?(hub )?H5\)|\b(see|per|under|as in|follows|follow|obeys|obey)\s+(the\s+)?(hub\s+)?(house rule\s+)?H5\b|\b(hub\s+)?H5 applies\b|\bhouse rule H5\b)", re.I)
 # An exempt (BENIGN) phrase hides its sentence from rule A only when the sentence carries none of these approval or trigger words.
 # Otherwise a rule built around a harmless phrase ("Create the social post when the owner says ok.") would go unseen.
-TRIGGER_WORDS = re.compile(r"\b(yes|ok|okay|approv\w*|says?|said|after|when|once|live|goes|go|public|send\w*|sent)\b", re.I)
-RESTATE_WORDS = re.compile(r"\b(yes|approv\w*|permission|consent|without|never|only|unless|explicit\w*|ok|okay|confirm\w*|ask\w*|wait\w*|tap\w*)\b", re.I)
+TRIGGER_WORDS = re.compile(r"\b(automatic\w*|auto|daily|schedul\w*|channel|youtube|tiktok|instagram|yes|ok|okay|approv\w*|says?|said|after|when|once|live|goes|go|public|send\w*|sent)\b", re.I)
+RESTATE_WORDS = re.compile(r"\b(automatic\w*|auto|right away|immediately|as soon as|straight|directly|yes|approv\w*|permission|consent|without|never|only|unless|explicit\w*|ok|okay|confirm\w*|ask\w*|wait\w*|tap\w*)\b", re.I)
 POSTS_OR_UPLOADS = re.compile(r"posts? or uploads?\b", re.I)
 CAP_POINTER = re.compile(r"(retry cap|regeneration cap|song_create_retries)", re.I)
 
@@ -103,7 +113,8 @@ def blocks_indented(path):
         yield start, " ".join(cur), ind
 
 # the hub's own canonical blocks: H5 only with its exact sentence (a loosened H5 line is linted like any other text), and the retry cap
-CANON_BLOCK = re.compile(r"-\s*(\**H5\**\s+" + re.escape(V_.H5_SENTENCE) + r"|\**Regeneration cap\b)")
+CANON_BLOCK = re.compile(r"-\s*\**H5\**\s+" + re.escape(V_.H5_SENTENCE) + r"\.(\s+This is the one posting rule\.)?\s*$")
+CAP_BLOCK = re.compile(r"-\s*\**Regeneration cap\b")
 
 CANON_SUBS = {
     "Every deliverable is a draft handed back as a file.",
@@ -120,8 +131,14 @@ def sentences(path, hub=False):
     they are the source the other docs must match."""
     canon = False
     for n, block, ind in blocks_indented(path):
-        if hub and CANON_BLOCK.match(block):
+        if hub and CANON_BLOCK.fullmatch(block):
             canon = True
+            continue
+        if hub and CAP_BLOCK.match(block):
+            canon = True
+            for part in re.split(r"(?<=[.!?])\s+(?=[A-Z*`(\[\"])", block):     # the cap block is linted sentence by sentence like any text
+                if part.strip():
+                    yield n, part.strip(), block
             continue
         if hub and canon and ind > 0 and block.startswith("-"):
             if re.sub(r"^-\s*", "", block).strip() in CANON_SUBS:
@@ -141,7 +158,25 @@ STATUS_WORDS = re.compile(r"((?-i:\bNOT RUN\b)|\bopen(\s+items?)?\W*:|^\W*#+\s*o
     r"|\bneeds?\s+(a\s+)?(human|ear-?check|eye-?check)\b|\b(has|have)\s+not\s+been\s+(run|done|checked|reviewed)\b|\bremains?\s+open\b|\bonly\s+a\s+paper\s+dry-?run\b|\bno\s+(real|live)\b[^.]*\bhave\s+been\s+run\b)", re.I)
 STATUS_POINTER = re.compile(r"gate-results\S*\s*,?\s*(the\s+)?[\"“]?open list", re.I)
 DOC_SUFFIXES = (".md", ".markdown", ".yaml", ".yml", ".txt", ".json")     # matched case-insensitively
-SKIP_DIRS = ("__pycache__", ".git", "models", "node_modules")
+SKIP_DIRS = ("__pycache__", ".git", "node_modules")      # only caches, git data and installed packages; mapping.md and models/ are linted
+
+# words that add an exception, a timing, a default or a different gate around the exact H5 text ("unless", "except", "automatic", "when", ...).
+# A keyword list: it catches these words and their common forms, not every possible qualifier (see the README).
+EXCEPTION_WORDS = re.compile(r"\b(unless|except\w*|but|other than|apart from|besides|aside from|automatic\w*|auto|autopilot|however|instead|always|anyway|right away|immediately|as soon as|straight away|"
+                             r"if|when|whenever|once|while|although|though|even|default|daily|weekly|schedul\w*|skip\w*|ignor\w*|waiv\w*|no yes|no need|needs? no|"
+                             r"free to|allowed|allowing|permit\w*|may|can|might|sometimes|usually|normally|generally|mostly|typically|often|rarely|"
+                             r"own channel|own account|own storage|trusted|pre-?approved|standing|blanket|from now on|going forward|already)\b", re.I)
+
+# the structural statement (the bot never posts; the owner's tap is the only way anything goes public): exact sentence only
+STRUCT_SENTENCE = "The bot never posts or publishes; the owner's own tap on an approval card is the only way anything goes public, so a missed keyword cannot post anything"
+STRUCT_EXACT = STRUCT_SENTENCE.lower()
+
+def exact_h5(low):
+    """the sentence carries the exact H5 text and no added exception, timing or default around it."""
+    return H5_EXACT in low and not EXCEPTION_WORDS.search(low.replace(H5_EXACT, " ", 1))
+
+def exact_struct(low):
+    return re.fullmatch(r"-?\s*" + re.escape(STRUCT_EXACT) + r"\.?", low.strip()) is not None
 
 def check_sentence(rel, n, s, block, status_source=False):
     """ALL rules, on one sentence. status_source: the gate-results file, which holds the Open list (exempt from rule D only)."""
@@ -161,15 +196,17 @@ def check_sentence(rel, n, s, block, status_source=False):
     if SPEND_TOLERANCE.search(s) and SPEND_TERMS.search(s):
         bad.append((rel, n, "C a spend pass condition with a tolerance above the total shown (credits used must be at or under the shown total; see hub spend rule)", s))
     # Rule A: posting
-    if POSTS_OR_UPLOADS.search(clean):
-        if H5_EXACT not in low:
+    if exact_struct(low):
+        pass        # the one structural sentence, word for word
+    elif POSTS_OR_UPLOADS.search(clean):
+        if not exact_h5(low):
             bad.append((rel, n, "A posting rule is not the exact H5 text", s))
-    elif POST_WORDS.search(clean) and "no posting or uploading" not in low and H5_EXACT not in low:
+    elif (POST_WORDS.search(clean) or POST_SYNONYMS.search(clean)) and "no posting or uploading" not in low and not exact_h5(low):
         if not H5_POINTER.search(clean):
             bad.append((rel, n, "A posting/sharing/publishing/uploading sentence is neither the exact H5 text nor a pointer to H5", s))
         elif RESTATE_WORDS.search(H5_POINTER.sub(" ", clean)):
             bad.append((rel, n, "A pointer to H5 that also restates the rule in other words: use the exact H5 text, or only a short pointer", s))
-    elif "no posting or uploading" in low and H5_EXACT not in low:
+    elif "no posting or uploading" in low and not exact_h5(low):
         bad.append((rel, n, "A posting rule is not the exact H5 text", s))
     # Rule B: retries
     if RETRY_WORDS.search(clean) and not CAP_POINTER.search(clean):
@@ -194,7 +231,7 @@ def expand(paths, skip=()):
         if os.path.isfile(p):
             out.append(p)
         elif os.path.isdir(p):
-            out += [f for f in V_.walk_files(p, SKIP_DIRS) if f.lower().endswith(DOC_SUFFIXES) and os.path.basename(f).lower() != "mapping.md"]
+            out += [f for f in V_.walk_files(p, SKIP_DIRS) if f.lower().endswith(DOC_SUFFIXES)]
     return [f for f in out if not any(t in f for t in skip)]
 
 def _is_hub(path, hub):
@@ -267,6 +304,9 @@ if __name__ == "__main__":
         missing = [n for n in notes if not os.path.exists(n)]
         if missing:
             print(f"NOT RUN: {missing[0]} does not exist"); sys.exit(3)
+        empty = [n for n in notes if not expand([n], skip)]
+        if empty:
+            print(f"NOT RUN: --notes {empty[0]} holds no doc file to lint"); sys.exit(3)
         bad = lint(root, package_docs(os.path.dirname(os.path.abspath(root))) + notes, skip, hub=hub)
         for rel, n, rule, s in bad:
             print(f"{rel}:{n}: {rule}: {s[:200]}")

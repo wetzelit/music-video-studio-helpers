@@ -55,6 +55,8 @@ if __name__ == '__main__':
     try:
         ap = V_.strict_parser(); ap.add_argument('clip'); ap.add_argument('--json'); a = V_.parse_strict(ap)
         if a.json: V_.safe_output(a.json, [a.clip], ('cuts', 'shots'))
+        if os.path.isfile(a.clip):
+            V_.is_video(a.clip, 'clip')
         try:
             r = cut_list(a.clip)
         except (FileNotFoundError, subprocess.CalledProcessError, KeyError, TypeError, ValueError, json.JSONDecodeError, IndexError, OSError) as e:

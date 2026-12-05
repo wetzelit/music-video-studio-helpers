@@ -26,6 +26,10 @@ QA = os.path.join(HERE, "qa")
 sys.path.insert(0, QA)
 
 
+ALLOWED_KEYS = {"id", "kind", "target_gate", "why", "gates", "video", "vocals", "inst", "ref_inst", "ref_vocals", "face_json",
+                "words", "floor_db", "bpm", "sections", "ref_offset_s", "vocal_gain_db", "shots", "sung", "scenes"}
+
+
 def not_run(reason):
     print(json.dumps({"verdict": "NOT RUN", "reason": reason}))
     return 3
@@ -95,13 +99,38 @@ def main():
                 if k in c:
                     c[k] = V_.inside_folder(base, c[k], "clip %r %s" % (c["id"], k))
                     inputs.append(c[k])
-            V_.is_video(c["video"], "clip %r video" % c["id"])
+            extra = sorted(set(c) - ALLOWED_KEYS)
+            if extra:
+                raise V_.InvalidInput("clip %r has keys run_regression does not use: %s (allowed: %s)" % (c["id"], extra, sorted(ALLOWED_KEYS)))
+            vdur = V_.is_video(c["video"], "clip %r video" % c["id"])
+            if "shots" in c:
+                V_.pairs(c["shots"], "clip %r shots" % c["id"], vdur)
+            if "cut_pace" in c["gates"]:
+                if "shots" not in c:
+                    raise V_.InvalidInput("clip %r: cut_pace needs shots" % c["id"])
+                if "sung" in c:
+                    if not isinstance(c["sung"], list) or len(c["sung"]) != len(c["shots"]) or not all(isinstance(x, bool) for x in c["sung"]):
+                        raise V_.InvalidInput("clip %r: sung must be one true/false per shot" % c["id"])
+                elif "vocals" not in c or "floor_db" not in c:
+                    raise V_.InvalidInput("clip %r: cut_pace needs sung, or vocals and floor_db to work it out" % c["id"])
             if "floor_db" in c:
                 V_.in_range(c["floor_db"], -90, -10, "floor_db")
             if "bpm" in c:
                 V_.in_range(c["bpm"], 30, 300, "bpm")
+        for c in clips:
+            # a shot that starts or ends after the vocal track ends has no vocal to judge it by: NOT RUN, never a quiet PASS
+            if "cut_pace" in c["gates"] and "sung" not in c:
+                _e, act = gates.vocal_activity(c["vocals"], c["floor_db"])
+                vend = len(act) * 0.02
+                late = [s for s in c["shots"] if s[1] > vend + 0.25]
+                if late:
+                    raise V_.InvalidInput("clip %r: shot %s runs past the end of the vocal track (%.2f s)" % (c["id"], late[0], vend))
+            if "vocals" in c and "inst" in c and os.path.realpath(c["vocals"]) == os.path.realpath(c["inst"]):
+                raise V_.InvalidInput("clip %r: vocals and inst are the same file" % c["id"])
     except V_.InvalidInput as e:
         return not_run(str(e))
+    except Exception as e:
+        return not_run("cannot read an input: %s" % e)
 
     tmp = tempfile.TemporaryDirectory(prefix="mvs-face-")
     made = {}

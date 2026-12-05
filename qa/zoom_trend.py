@@ -164,6 +164,8 @@ def main(argv):
     V_.is_choice(expect, ("push-in", "pull-out", "any"), "--expect")
     if out:
         V_.safe_output(out, [path], ("verdict", "path"))
+    if os.path.isfile(path):
+        V_.is_video(path, 'clip')
     cap = cv2.VideoCapture(path)
     dur = (cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 24.0)) if cap.isOpened() else None
     if dur:

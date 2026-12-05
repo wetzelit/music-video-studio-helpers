@@ -72,6 +72,8 @@ if __name__ == '__main__':
         if not os.path.exists(MODEL):
             print(json.dumps(dict(verdict='NOT RUN', reason=f'face_landmarker.task not found at {MODEL}; download it from {MODEL_URL} or set FACE_LANDMARKER_TASK')))
             sys.exit(3)
+        if os.path.isfile(a.clip):
+            V_.is_video(a.clip, 'clip')
         import cv2 as _cv
         _c = _cv.VideoCapture(a.clip)
         _n = _c.get(_cv.CAP_PROP_FRAME_COUNT) if _c.isOpened() else 0

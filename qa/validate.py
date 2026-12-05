@@ -247,15 +247,23 @@ def inside_folder(base, rel, name="path"):
 
 
 def is_video(path, name="video"):
-    """ffprobe must report a video stream with real frames."""
+    """ffprobe must report a real video stream: at least 2 frames, not a cover picture, and a duration above 0. Returns the duration in seconds."""
     try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0", path],
+        r = subprocess.run(["ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0", "-show_entries",
+                            "stream=codec_type,nb_read_packets:stream_disposition=attached_pic:format=duration", "-of", "json", path],
                            capture_output=True, text=True)
-    except OSError as e:
-        raise InvalidInput(f"cannot run ffprobe: {e}")
-    if r.returncode != 0 or "video" not in r.stdout:
-        raise InvalidInput(f"{name} {path} is not a video file (ffprobe found no video stream)")
-    return path
+        d = json.loads(r.stdout or "{}")
+    except (OSError, ValueError) as e:
+        raise InvalidInput(f"cannot run ffprobe on {path}: {e}")
+    st = (d.get("streams") or [{}])[0]
+    try:
+        dur = float(d.get("format", {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        dur = 0.0
+    if (r.returncode != 0 or st.get("codec_type") != "video" or (st.get("disposition") or {}).get("attached_pic") == 1
+            or int(st.get("nb_read_packets") or 0) < 2 or not dur > 0):
+        raise InvalidInput(f"{name} {path} is not a video file (no video stream with frames and a duration; a still image, cover art or audio file is not a clip)")
+    return dur
 
 
 def walk_files(root, skip_dirs=(".git", "__pycache__", "node_modules")):
@@ -394,7 +402,7 @@ def read_text(path, normalize=True):
 
 def hub_has_h5(paths):
     """at least one of the hub files defines H5 with its exact sentence."""
-    pat = re.compile(r"^-\s*\**H5\**\s+" + re.escape(H5_SENTENCE), re.M)
+    pat = re.compile(r"^-\s*\**H5\**\s+" + re.escape(H5_SENTENCE) + r"\.(\s+This is the one posting rule\.)?[ \t]*$", re.M)
     for p in paths:
         if pat.search(read_text(p)):
             return True
@@ -410,9 +418,30 @@ if __name__ == "__main__":
             for n, line in enumerate(txt.split("\n"), 1):
                 print(f"{n}:{line}")
             sys.exit(0)
+        if len(sys.argv) == 3 and sys.argv[1] == "match-fold":
+            # the text as the flat-emotion check matches it: every line (a literal \\n, \\r or \\t written inside the text counts as a line break),
+            # then every wrapped paragraph joined into one line, so a phrase split over two lines is still found. Same line numbers as the file.
+            lines = fold_accents(read_text(sys.argv[2])).split("\n")
+            lines = [re.sub(r"\\[nrt]", " ", x) for x in lines]
+            for n, line in enumerate(lines, 1):
+                print(f"{n}:{line}")
+            cur, start = [], 0
+            def flush():
+                if len(cur) > 1:
+                    print(f"{start}:{' '.join(cur)}")
+            for n, line in enumerate(lines, 1):
+                t = line.strip()
+                if not t or re.match(r"(-|\*|\d+\.|\||#|---)", t):
+                    flush(); cur = []
+                if t:
+                    if not cur:
+                        start = n
+                    cur.append(t)
+            flush()
+            sys.exit(0)
         if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
             print(__doc__); sys.exit(0)
-        print("NOT RUN: usage: validate.py normalize|normalize-fold FILE"); sys.exit(3)
+        print("NOT RUN: usage: validate.py normalize|normalize-fold|match-fold FILE"); sys.exit(3)
     except SystemExit:
         raise
     except Exception as e:

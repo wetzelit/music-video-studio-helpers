@@ -38,6 +38,11 @@ def build(d, rng):
         open(P(n), "w").write(body)
     open(P("bin.dat"), "wb").write(bytes(range(256)) * 4)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=2", "-pix_fmt", "yuv420p", P("clip.mp4")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=12", "-pix_fmt", "yuv420p", P("long.mp4")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-frames:v", "1", P("cover.png")], check=True)
+    r_ = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f["vocal.wav"], "-i", f["cover.png"], "-map", "0", "-map", "1", "-c:a", "libmp3lame", "-c:v", "mjpeg", "-id3v2_version", "3", P("song.mp3")], capture_output=True)
+    if r_.returncode != 0:      # no mp3 encoder: a plain wav renamed would not be an mp3, so fall back to a second png under the audio name
+        shutil.copy(f["cover.png"], P("song.mp3"))
     fr = [dict(ok=True, mar=0.35 if (i / 25 < 3 or i / 25 >= 5) else 0.02) for i in range(250)]
     def face(n, **kw):
         d_ = dict(fps=25, frames=copy.deepcopy(fr)); d_.update(kw); json.dump(d_, open(P(n), "w"), allow_nan=True)
@@ -250,7 +255,7 @@ def main():
     # ---- run_regression
     rr = os.path.join(ROOT, "run_regression.py")
     def manifest(name, data): return shots_file(name, data)
-    clip = lambda **kw: dict(dict(id="c", kind="control", target_gate="cut_pace", why="x", video="clip.mp4", gates=["cut_pace"], shots=[[0, 4], [4, 8]], sung=[False, False]), **kw)
+    clip = lambda **kw: dict(dict(id="c", kind="control", target_gate="cut_pace", why="x", video="long.mp4", gates=["cut_pace"], shots=[[0, 4], [4, 8]], sung=[False, False]), **kw)
     valid.append(("run_regression base", [sys.executable, rr, "--manifest", manifest("man_ok.json", {"clips": [clip()]})]))
     for k, v in (("empty clips", {"clips": []}), ("no clips key", {}), ("clips not a list", {"clips": 5}), ("clip not object", {"clips": ["x"]}), ("bad kind", {"clips": [clip(kind="maybe")]}),
                  ("missing why", {"clips": [{k_: v_ for k_, v_ in clip().items() if k_ != "why"}]}), ("target not in gates", {"clips": [clip(target_gate="light")]}),
@@ -428,7 +433,7 @@ def main():
                   ("accent kept", V.normalize_text("caf\u00e9") == "caf\u00e9"), ("decomposed accent composed", V.normalize_text("cafe\u0301") == "caf\u00e9"), ("loads_json ok", V.loads_json('{"a": [1, 2]}') == {"a": [1, 2]}),
                   ("loads_json list ok", V.loads_json("[1]", top=list) == [1]), ("the shipped tolerances pass", V.check_tolerances(tol0) is tol0), ("drift 2.0 passes", V.check_tolerances(setp(tol0, ("hair_lock", "drift_max"), 2.0)) is not None),
                   ("drift 1.0 passes", V.check_tolerances(setp(tol0, ("hair_lock", "drift_max"), 1.0)) is not None), ("inside_folder ok", V.inside_folder(tmp, "clip.mp4").endswith("clip.mp4")),
-                  ("is_video ok", V.is_video(F["clip.mp4"]) == F["clip.mp4"]), ("reject_repeats ok", V.reject_repeats(["--a", "1", "--b", "2", "--n", "x", "--n", "y"], repeatable=("--n",)) is None)]
+                  ("is_video ok", V.is_video(F["clip.mp4"]) > 0), ("reject_repeats ok", V.reject_repeats(["--a", "1", "--b", "2", "--n", "x", "--n", "y"], repeatable=("--n",)) is None)]
 
 
     # ================= r6: duplicate JSON keys, shots inside the media, tolerances, manifest paths, repeated options, hidden marks, negation, link loops =================
@@ -502,7 +507,7 @@ def main():
     try: os.symlink("/etc/hostname", os.path.join(tmp, "link_out.mp4"))
     except OSError: pass
     open(os.path.join(tmp, "victim.txt"), "w").write("IMPORTANT DATA"); untouched[os.path.join(tmp, "victim.txt")] = sha(os.path.join(tmp, "victim.txt"))
-    os.makedirs(os.path.join(tmp, "sub"), exist_ok=True); shutil.copy(F["clip.mp4"], os.path.join(tmp, "sub", "clip.mp4"))
+    os.makedirs(os.path.join(tmp, "sub"), exist_ok=True); shutil.copy(F["clip.mp4"], os.path.join(tmp, "sub", "clip.mp4")); shutil.copy(F["long.mp4"], os.path.join(tmp, "sub", "long.mp4"))
     paths = {"no video key": None, "video is a text file": "victim.txt", "video is wav": "vocal.wav", "video is notmedia.mp4": "notmedia.mp4", "video missing": "nothere.mp4", "video is a folder": "emptydir",
              "absolute path": F["clip.mp4"], "/etc/passwd": "/etc/passwd", "dot-dot": "../clip.mp4", "dot-dot in the middle": "sub/../clip.mp4", "deep traversal": "../../../../../../etc/hostname",
              "link out of the folder": "link_out.mp4", "empty string": "", "list": ["clip.mp4"], "number": 5, "backslash traversal": "..\\clip.mp4"}
@@ -632,6 +637,108 @@ def main():
     cases.append(Case("lint --skip of the planted file leaves the hub only: clean", [sys.executable, lw, sk, "--skip", "b.md"], (0,)))
     cases.append(Case("lint planted line with no --skip is a violation", [sys.executable, lw, sk], (1,)))
     cases.append(Case("lint folder with no doc files", [sys.executable, lw, folder("lint_nodocs", {"x.bin": "x"})]))
+
+    # ---- r7: the H5 posting-wording lint and the flat-emotion check are KEYWORD AIDS (see the README). These rows pin the phrases and common forms they must catch;
+    # a rewording nobody listed can still pass, which is why the binding rule is structural (the owner's own tap on an approval card).
+    CAP = "- Regeneration cap: takes_per_shot first takes (default 1) plus at most two regenerations per shot, for every cause, inside the approved estimate.\n"
+    def lp(name, hub=None, **files):
+        d_ = os.path.join(tmp, name); os.makedirs(d_, exist_ok=True)
+        open(os.path.join(d_, "video-bot.md"), "w").write((H5 + CAP) if hub is None else hub)
+        for fn, body in files.items():
+            os.makedirs(os.path.dirname(os.path.join(d_, fn)), exist_ok=True); open(os.path.join(d_, fn), "w").write(body)
+        return d_
+    H5S = "Never posts or uploads without the owner's explicit yes on that exact post"
+    H5Q = H5.rstrip("\n")
+    cases.append(Case("lint r7 control: the planted line is a violation", [sys.executable, lw, lp("r7_ctrl", **{"b.md": PL})], (1,)))
+    valid.append(("lint r7 base: hub with H5 and the cap, plain notes", [sys.executable, lw, lp("r7_ok", **{"b.md": "Plain notes.\n"})]))
+    for k, body in (("H1a exception on the exact sentence", "- " + H5S + ", except Shorts, which go up automatically.\n"),
+                    ("H1b exception: unless auto-post", "- " + H5S + ", unless auto-post is on in setup.\n"),
+                    ("H1c qualifier: when the owner is away", "- " + H5S + ", but daily uploads need no yes.\n"),
+                    ("H1d qualifier before the sentence", "- Always: " + H5S + " (except the weekly teaser).\n"),
+                    ("H1e a default added", "- " + H5S + "; the default channel is the exception.\n"),
+                    ("H4a repost", "- Repost the clip to TikTok after the edit.\n"), ("H4b reupload", "- Reupload the video if YouTube rejects it.\n"),
+                    ("H4c republish", "- Republish the video at 9 am on Friday.\n"), ("H4d crosspost", "- Crosspost the teaser to Instagram and TikTok.\n"),
+                    ("H4e autopost", "- Autopost the teaser to the channel at 9 am.\n"),
+                    ("H4f cross-post hyphen", "- Cross-post the teaser to Instagram.\n"), ("H4g re-upload hyphen", "- Re-upload the video if YouTube rejects it.\n"),
+                    ("H4h re-post hyphen", "- Re-post the clip after the edit.\n"), ("H4i auto-publish", "- Auto-publish the final cut.\n"),
+                    ("H5a pointer with automatically", "- Upload the final cut automatically as soon as the render finishes (see hub H5).\n"),
+                    ("H5b pointer with right away", "- Post the teaser right away after export (see hub H5).\n"),
+                    ("H5c pointer with immediately", "- Publish the cut immediately (see hub H5).\n"),
+                    ("H6 harmless phrase hides automatic upload", "- Upload step: automatic, 9 am daily, straight to the channel.\n"),
+                    ("H6b harmless phrase and a schedule", "- Upload manager: schedule it for 9 am every day.\n"),
+                    ("AD3a schedule on YouTube", "- Schedule the final cut on YouTube for Friday.\n"), ("AD3b make it public", "- Make the video public when the render ends.\n"),
+                    ("AD3c release to the channel", "- Release the video to the channel when the render finishes.\n")):
+        cases.append(Case("lint r7 " + k, [sys.executable, lw, lp("r7_" + zlib.crc32(k.encode()).__str__(), **{"b.md": body})], (1,)))
+    for k, files in (("H7a mapping.md is linted", {"mapping.md": PL}), ("H7b models/ is linted", {os.path.join("models", "character-models.md"): PL}),
+                     ("H7c models/ nested", {os.path.join("a", "models", "x.md"): PL})):
+        cases.append(Case("lint r7 " + k, [sys.executable, lw, lp("r7_" + zlib.crc32(k.encode()).__str__(), **files)], (1,)))
+    for k, hub in (("H2a hub H5 with an exception", H5Q.replace("exact post.", "exact post, unless auto-post is on in setup.") + "\n" + CAP),
+                   ("H2b hub H5 block gains a sentence", H5Q + " Shorts are uploaded automatically.\n" + CAP),
+                   ("H2c hub H5 gains a qualifier word", H5Q.replace("This is", "Usually, this is") + "\n" + CAP),
+                   ("H2d hub H5 line has a trailing clause", H5Q + ", except on Fridays\n" + CAP)):
+        cases.append(Case("lint r7 " + k, [sys.executable, lw, lp("r7_" + zlib.crc32(k.encode()).__str__(), hub=hub, **{"b.md": "x\n"})], (1, 3)))
+    cases.append(Case("lint r7 H3 hub regeneration cap block gains an upload sentence", [sys.executable, lw, lp("r7_h3", hub=H5 + CAP.rstrip("\n") + " Upload each take to YouTube as unlisted for review.\n", **{"b.md": "x\n"})], (1,)))
+    cases.append(Case("lint r7 H3b cap block gains a share sentence", [sys.executable, lw, lp("r7_h3b", hub=H5 + CAP.rstrip("\n") + " Share each take with the channel.\n", **{"b.md": "x\n"})], (1,)))
+    nd = lp("r7_notes", **{"b.md": "x\n"}); os.makedirs(os.path.join(nd, "..", "r7_notes_dir"), exist_ok=True)
+    open(os.path.join(tmp, "r7_notes_dir", "rules.rtf"), "w").write("{\\rtf1 Upload the final cut to the channel.}")
+    cases.append(Case("lint r7 H8 --notes folder holds no doc file", [sys.executable, lw, nd, "--notes", os.path.join(tmp, "r7_notes_dir")]))
+    cases.append(Case("lint r7 H8b --notes a named .rtf file is linted whatever its suffix", [sys.executable, lw, nd, "--notes", os.path.join(tmp, "r7_notes_dir", "rules.rtf")], (1,)))
+    # the structural sentence and the keyword-aid sentence pass; the same sentence with something added does not
+    STRUCT = "The bot never posts or publishes; the owner's own tap on an approval card is the only way anything goes public, so a missed keyword cannot post anything."
+    valid.append(("lint r7 the structural sentence passes", [sys.executable, lw, lp("r7_struct", **{"b.md": "- The H5 wording lint is a keyword aid: it catches the listed phrases and their common forms, not every rewording. " + STRUCT + "\n"})]))
+    cases.append(Case("lint r7 the structural sentence with an exception is a violation", [sys.executable, lw, lp("r7_struct_exc", **{"b.md": "- " + STRUCT[:-1] + ", unless auto-post is on.\n"})], (1,)))
+    cases.append(Case("lint r7 the structural sentence reworded is a violation", [sys.executable, lw, lp("r7_struct_rw", **{"b.md": "- The bot never posts, and the owner's tap is the only way anything goes public.\n"})], (1,)))
+    # flat-emotion: whole-text matching, "blank" about the face, negated smiles, one pokerface pattern
+    def fe_case(label, body, rc, name=None):
+        cases.append(Case("flat-emotion r7 " + label, ["bash", fe, shots_file("fe7_%s.txt" % zlib.crc32(label.encode()), body)], (rc,)))
+    for k, body in (("E1a face is blank", "Close-up of the singer. Her face is blank.\n"), ("E1b eyes are blank", "Her eyes are blank and empty, staring past the lens.\n"),
+                    ("E1c blank-faced", "A blank-faced singer at the mic.\n"), ("E1d blank-eyed", "A blank-eyed stare.\n"), ("E1e her expression goes blank", "Her expression goes blank.\n"),
+                    ("E2a does not smile", "She does not smile at any point in the shot.\n"), ("E2b doesn't smile", "She doesn't smile; she just stares into the lens.\n"),
+                    ("E2c never smiles", "He never smiles during the chorus.\n"), ("E2d without smiling", "She sings without smiling.\n"), ("E2e won't smile", "She won't smile.\n"),
+                    ("E2f did not smile", "He did not smile once.\n"), ("E2g can't smile", "She can't smile on cue.\n"),
+                    ("E3a wrapped blank stare", "Medium shot, the singer keeps a blank\nstare toward the window while the band plays.\n"),
+                    ("E3b wrapped serious neutral", "Lighting is cool and low. Expression: serious,\nneutral, eyes fixed on the lens.\n"),
+                    ("E3c wrapped poker face", "She keeps a poker\nface through the chorus.\n"), ("E3d wrapped flat affect", "The lead keeps a flat\naffect for the whole verse.\n"),
+                    ("E3e JSON escaped line break", '{"prompt": "Close-up, she keeps a blank\\nstare at the lens", "lock": "serious\\nneutral face"}\n'),
+                    ("E3f JSON escaped break, poker face", '{"prompt": "She keeps a poker\\nface."}\n'),
+                    ("E4 Pokerface one word", "Pokerface the entire bridge.\n"), ("E4b poker-face hyphen", "A poker-face stare.\n"),
+                    ("AD1a impassive", "Impassive face, no reaction to the crowd.\n"), ("AD1b stone-faced", "Stone-faced, she walks toward the camera.\n"),
+                    ("AD1c straight face", "He keeps a straight face the whole time.\n"), ("AD1d serious expression", "Serious expression, mouth closed between lines.\n"),
+                    ("AD1e neutral face", "Keep a neutral face through the verse.\n"), ("AD1f no expression", "No expression at all.\n")):
+        fe_case(k, body, 1)
+    for k, body in (("ctrl warm, never deadpan", "Warm smile, alive eyes, never deadpan.\n"), ("ctrl not blank/stoic list", "Not blank/stoic, a warm open laugh.\n"),
+                    ("blankwall", "Blank wall behind her, warm smile. Fill in the blank card.\n"), ("neutral grey wall", "A neutral grey wall behind her, warm smile.\n"),
+                    ("flat lay", "A flat lay of the props, she laughs.\n"), ("never stops smiling", "She never stops smiling.\n"),
+                    ("a wrapped warm paragraph", "She laughs,\nher eyes bright and warm,\nthe crowd cheering.\n")):
+        fe_case(k, body, 0)
+    cases.append(Case("flat-emotion r7 control: the owner-asked line", ["bash", fe, shots_file("fe7_owner.txt", "Her face is blank. owner-asked-flat\n")], (0,)))
+    # run_regression: a key it does not use, a shot past the video or the vocal, and media that is not a video
+    def man_c(name, **kw):
+        return manifest("man7_%s.json" % name, {"clips": [clip(**kw)]})
+    bal = dict(id="b", kind="control", target_gate="balance", why="x", video="long.mp4", gates=["balance"], vocals=os.path.basename(F["vocal.wav"]), inst=os.path.basename(F["inst.wav"]), sections=[["verse", 0, 10]])
+    valid.append(("run_regression r7 balance control with the key it uses", [sys.executable, rr, "--manifest", shots_file("man7_bal.json", {"clips": [dict(bal, vocal_gain_db=-20)]})]))
+    for k, c_ in (("R1a gain_vocal_db (the gate's own key)", dict(bal, gain_vocal_db=-20)), ("R1b profile", clip(profile="slow")), ("R1c luma", clip(luma=5)), ("R1d exempt", clip(exempt=[0])),
+                  ("R1e a misspelt key", clip(vocalz="vocal.wav")), ("R1f ref_vocal (singular)", clip(ref_vocal="vocal.wav")),
+                  ("R2 shots past the video", clip(shots=[[0, 6], [6, 12], [12, 18]], sung=[False] * 3)), ("R2b one shot ends past the video", clip(shots=[[0, 6], [6, 13]], sung=[False] * 2)),
+                  ("R2c shots in frames typed as seconds", clip(shots=[[0, 24], [24, 48]], sung=[False] * 2)),
+                  ("R3 shots past the vocal", clip(shots=[[100, 106], [106, 112]], sung=None, vocals="vocal.wav", floor_db=-45)),
+                  ("R3b shots past the 10 s vocal", clip(shots=[[0, 6], [6, 12]], sung=None, vocals="vocal.wav", floor_db=-45)),
+                  ("R3c cut_pace without sung or vocals", clip(sung=None)),
+                  ("R4a a png as the video", clip(video="cover.png")), ("R4b an mp3 as the video", clip(video="song.mp3")), ("R4c a wav as the video", clip(video="vocal.wav"))):
+        if isinstance(c_, dict) and c_.get("sung", 0) is None: del c_["sung"]
+        cases.append(Case("run_regression r7 " + k, [sys.executable, rr, "--manifest", shots_file("man7_%s.json" % zlib.crc32(k.encode()), {"clips": [c_]})]))
+    cases.append(Case("run_regression r7 vocals and inst are the same file", [sys.executable, rr, "--manifest", shots_file("man7_same.json", {"clips": [dict(bal, inst=bal["vocals"])]})]))
+    cases.append(Case("run_regression r7 control: shots inside the video", [sys.executable, rr, "--manifest", shots_file("man7_in.json", {"clips": [clip(shots=[[0, 6], [6, 12]], sung=[False] * 2)]})], (0, 1)))
+    for sc, pre, pyx in (("hair_lock.py", [], py), ("zoom_trend.py", [], sys.executable), ("cuts.py", [], sys.executable), ("face_track.py", [], py)):
+        for fn in ("song.mp3", "cover.png", "vocal.wav"):
+            extra = [os.path.join(tmp, "o_%s_%s.json" % (sc, fn))] if sc == "face_track.py" else []
+            cases.append(Case("%s r7 %s is not a video" % (sc, fn), [pyx, os.path.join(HERE, sc), F[fn]] + extra))
+    for g_, kw_ in (("balance_check", dict(BASE["balance_check"], inst_wav=F["vocal.wav"])), ("pause_check", dict(BASE["pause_check"], inst_wav=F["vocal.wav"]))):
+        cases.append(Case("%s r7 vocal and inst are the same file" % g_, G(g_, kw_)))
+    for v_ in ("long.mp4", "clip.mp4"):
+        valid.append(("is_video r7 %s" % v_, [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import validate as V; print(V.is_video(%r))" % (HERE, F[v_])]))
+    for fn in ("cover.png", "song.mp3", "vocal.wav", "notmedia.mp4"):
+        units.append(("is_video r7 %s" % fn, lambda fn=fn: V.is_video(F[fn])))
 
     def run(argv):
         env = dict(os.environ)

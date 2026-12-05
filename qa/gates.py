@@ -180,6 +180,8 @@ def xcorr_offset(a, b, sr, max_lag):
 def pause_check(vocal_wav, inst_wav, floor_db, bpm, sections, ref_inst=None, ref_offset_s=0.0, ref_vocal=None):
     """sections: list of [start,end] clip-relative (a rest that touches a section edge is a planned instrumental break).
     ref_inst/ref_vocal: the accepted song take's stems (Part A pass), aligned so clip t=0 is ref t=ref_offset_s."""
+    if isinstance(vocal_wav, str) and isinstance(inst_wav, str) and os.path.realpath(vocal_wav) == os.path.realpath(inst_wav):
+        raise V_.InvalidInput('vocal_wav and inst_wav are the same file')
     T = TOL['pause']
     V_.in_range(floor_db, -90, -10, 'floor_db'); V_.in_range(bpm, 30, 300, 'bpm'); V_.in_range(ref_offset_s, -MAX_T, MAX_T, 'ref_offset_s')
     beat = 60.0 / bpm; min_gap = max(beat, T['min_gap_floor_s'])
@@ -251,6 +253,8 @@ def short_term(path):
     return np.array(t), np.array(v)
 
 def balance_check(vocal_wav, inst_wav, sections, gain_vocal_db=0.0, under=None, over=None):
+    if isinstance(vocal_wav, str) and isinstance(inst_wav, str) and os.path.realpath(vocal_wav) == os.path.realpath(inst_wav):
+        raise V_.InvalidInput('vocal_wav and inst_wav are the same file')
     T = TOL['balance']; under = T['buried_lu'] if under is None else under; over = T['pasted_lu'] if over is None else over
     V_.in_range(under, 0.5, 24, 'under'); V_.in_range(over, 0.5, 24, 'over'); V_.in_range(gain_vocal_db, -24, 24, 'gain_vocal_db')
     if not isinstance(sections, list) or not sections: raise V_.InvalidInput('sections must be a non-empty list of [name, start, end]')

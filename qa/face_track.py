@@ -57,6 +57,8 @@ if __name__=='__main__':
         a=V_.parse_strict(ap)
         V_.safe_output(a.out, [a.clip], ('fps','frames'))
         V_.in_range(a.width, 64, 4096, '--width')
+        if os.path.isfile(a.clip):
+            V_.is_video(a.clip, 'clip')
         if not os.path.exists(MODEL):
             print('NOT RUN: face_landmarker.task not found at '+MODEL+'; download https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task or set FACE_LANDMARKER_TASK'); sys.exit(3)
         d=track(a.clip,a.width); json.dump(d,open(a.out,'w'))

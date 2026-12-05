@@ -8,9 +8,14 @@ if [ $# -eq 0 ]; then
   echo "NOT RUN: no files given"
   exit 3
 fi
-pat='serious[ ,-]*neutral|neutral (facial )?expression|no smil(e|ing)|not smiling|without (a )?smile|stoic|blank (expression|stare|face|look)|expressionless|emotionless|deadpan|flat (affect|expression)|no emotion|poker[ -]face|unsmiling'
+# ONE word list for what is banned. pat finds it; ban is the same words, and only these may be cancelled by a directly preceding negation.
+# Keyword aid: it catches these phrases and their common forms, not every rewording (the README says so).
+core='serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank( expression| stare| face| look| gaze| eyes)?|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat( affect| expression)?|no emotion|no expression|poker[ -]?face(d)?|unsmiling'
+# pat = the banned words, minus the bare adjectives that are fine alone ("neutral grey wall", "a flat lay", "blank canvas"), plus the negated-smile forms
+# and "blank" said about the face ("her face is blank", "eyes go blank").
+pat="serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank (expression|stare|face|look|gaze|eyes)|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat (affect|expression)|no emotion|no expression|poker[ -]?face(d)?|unsmiling|no smil(e|es|ing)|((do|does|did|will|would|should|must|can|could)[ ]*(not|n.t)|not|never|cannot|can.t|won.t)[ ]+(once[ ]+)?smil(e|es|ed|ing)|without (a |any |one )?(single )?smil(e|es|ing)|(face|expression|eyes?|look|gaze|stare|features)[^.;]{0,30}\\bblank(ly)?\\b"
 # a negation counts only when a banned word directly follows it (a list such as "not blank/stoic or deadpan" counts); the rest of the sentence stays checked
-ban='(serious[ ,-]*neutral|neutral( facial)?( expression)?|stoic|blank( expression| stare| face| look)?|expressionless|emotionless|deadpan|flat( affect| expression)?|poker[ -]?face|unsmiling)'
+ban="(${core})"
 sep='([ ]*[/,][ ]*|[ ]+(or|and)[ ]+)'
 for a in "$@"; do
   case "$a" in -*) echo "NOT RUN: unknown option $a (this script takes only file names; write ./$a for a file that starts with -)"; exit 3;; esac
@@ -32,7 +37,7 @@ for f in "$@"; do
   fi
   # The text goes through the shared normalizer (qa/validate.py): strict UTF-8, NFKC, every Cf, Mn and Me character and invisible filler removed,
   # no-break spaces and dash look-alikes mapped, NOT RUN on Latin mixed with Greek, Cyrillic, IPA or Latin Extended-B letters. Its exit 3 stops this script.
-  norm=$(python3 "$here/../qa/validate.py" normalize-fold "$f" 2>&1); nrc=$?
+  norm=$(python3 "$here/../qa/validate.py" match-fold "$f" 2>&1); nrc=$?
   if [ $nrc -ne 0 ]; then
     if [ $nrc -eq 3 ]; then echo "$norm"; else echo "NOT RUN: the text normalizer (python3 qa/validate.py) could not run (exit $nrc)"; fi
     exit 3
