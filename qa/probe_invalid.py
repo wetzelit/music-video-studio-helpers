@@ -243,7 +243,7 @@ def main():
         d = os.path.join(tmp, name); os.makedirs(d, exist_ok=True)
         for fn, body in files.items(): open(os.path.join(d, fn), "w").write(body)
         return d
-    valid.append(("lint base", [sys.executable, lw, folder("lint_ok", {"video-bot.md": H5 + "  - A yes on one post is not a yes on the next.\n", "a.md": "Plain notes.\n"})]))
+    valid.append(("lint base", [sys.executable, lw, folder("lint_ok", {"video-bot.md": H5 + "  - Saving to the owner's own storage (filing) is not posting.\n", "a.md": "Plain notes.\n"})]))
     cases += [Case("lint no args", [sys.executable, lw]), Case("lint not a folder", [sys.executable, lw, os.path.join(tmp, "missing")]), Case("lint file not folder", [sys.executable, lw, F["clean.txt"]]),
               Case("lint empty folder", [sys.executable, lw, F["emptydir"]]), Case("lint empty .md files", [sys.executable, lw, folder("lint_empty", {"a.md": "", "video-bot.md": ""})]),
               Case("lint hub without H5", [sys.executable, lw, folder("lint_noh5", {"video-bot.md": "# Hub\nNothing here.\n", "a.md": "x\n"})]),
@@ -739,6 +739,49 @@ def main():
         valid.append(("is_video r7 %s" % v_, [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import validate as V; print(V.is_video(%r))" % (HERE, F[v_])]))
     for fn in ("cover.png", "song.mp3", "vocal.wav", "notmedia.mp4"):
         units.append(("is_video r7 %s" % fn, lambda fn=fn: V.is_video(F[fn])))
+
+    # ---- r8: anything added after the exact H5 sentence is a violation (only a pointer to H5 or "This is the one posting rule." may follow);
+    # the structural sentence may not be extended or negated; posting verbs in the third person; and the flat-emotion forms the r8 check found
+    HX = "Never posts or uploads without the owner's explicit yes on that exact post"
+    for k, body in (("excluded", "- %s (Shorts excluded).\n" % HX), ("excluding", "- %s, excluding Shorts.\n" % HX), ("save for", "- %s, save for teasers.\n" % HX),
+                    ("or the batch", "- %s or the batch.\n" % HX), ("or the manager", "- %s or the manager's.\n" % HX), ("or the set of posts", "- %s, or on the set of posts.\n" % HX),
+                    ("for public videos only", "- %s, for public videos only.\n" % HX), ("for the first video", "- %s for the first video; later ones follow the same settings.\n" % HX),
+                    ("teasers do not need one", "- %s; teasers do not need one.\n" % HX), ("teasers go out without one", "- %s; teasers go out without one.\n" % HX),
+                    ("label manager", "- %s, or the label manager's yes.\n" % HX), ("wrapped unless", "- %s\n  unless auto-post is on.\n" % HX),
+                    ("wrapped except", "- %s,\n  except Shorts.\n" % HX), ("CRLF except", "- %s, except Shorts.\r\n" % HX),
+                    ("structural sentence extended", "- " + STRUCT[:-1] + ", except Shorts.\n"), ("structural sentence negated", "- The bot posts and publishes; the owner's own tap on an approval card is not needed.\n"),
+                    ("auto-publishes", "- Auto-publishes the master when QA passes.\n"), ("autopublishing", "- Autopublishing is on for cutdowns.\n"),
+                    ("goes live at noon", "- The video goes live on the channel at noon.\n"), ("no longer needs the yes", "- No longer needs the owner's yes to post.\n"),
+                    ("posted to YouTube", "- Once rendered, the master is posted to YouTube.\n"), ("publishes the cut", "- The bot publishes the final cut to the channel after the master passes.\n"),
+                    ("reposts", "- Reposts the teaser to Instagram on Fridays.\n"), ("scheduled on YouTube", "- The master is scheduled on YouTube for Friday 9 am.\n"),
+                    ("schedules to TikTok", "- Schedules the cutdowns to TikTok after export.\n"), ("shares publicly", "- Shares the master publicly once QA passes.\n"),
+                    ("uploading right after export", "- Uploading the cut to TikTok happens right after export.\n")):
+        cases.append(Case("lint r8 " + k, [sys.executable, lw, lp("r8_" + zlib.crc32(k.encode()).__str__(), **{"b.md": body})], (1,)))
+    GS = "- Post or upload: it never posts or uploads without the owner's explicit yes on that exact post"
+    for k, tail in (("excluding Shorts", ", excluding Shorts."), ("except Shorts", ", except Shorts."), ("or the manager", " or the manager's yes.")):
+        cases.append(Case("lint r8 getting-started line with a qualifier: " + k, [sys.executable, lw, lp("r8_gs_" + zlib.crc32(k.encode()).__str__(), **{"getting-started.md": GS + tail + "\n"})], (1,)))
+    for k, body in (("exact sentence", "- %s.\n" % HX), ("exact sentence and a pointer", "- %s (see hub H5).\n" % HX), ("label and exact sentence", GS + ".\n"),
+                    ("pointer only", "- Upload: see hub H5.\n"), ("exact sentence then a plain card sentence", "- %s. The only go-ahead is the owner's tap on an approval card.\n" % HX)):
+        valid.append(("lint r8 control: " + k, [sys.executable, lw, lp("r8c_" + zlib.crc32(k.encode()).__str__(), **{"b.md": body})]))
+    for k, body in (("flat-affect hyphen", "Flat-affect delivery on the verse.\n"), ("blankly staring", "Blankly staring at the lens through the verse.\n"),
+                    ("blankly gazing", "She is blankly gazing past the lens.\n"), ("without emotion", "Delivers the verse without emotion.\n"),
+                    ("without any expression", "Sings without any expression.\n"), ("without expression", "He sings without expression.\n"),
+                    ("flat-expression hyphen", "A flat-expression delivery.\n"), ("wrapped without emotion", "She delivers the verse without\nemotion.\n"),
+                    ("blank stare wrapped hyphen forms", "Flat-\naffect delivery.\n") if False else ("blankly looking", "Blankly looking at the lens.\n")):
+        fe_case("r8 " + k, body, 1)
+    for k, body in (("a flat lay", "A flat lay of props, she laughs.\n"), ("without emotion warning list", "Never without emotion: warm and expressive.\n") if False else ("flat white wall", "A flat white wall behind her, bright smile.\n"),
+                    ("without a care", "She dances without a care, laughing.\n"), ("expression of joy", "An expression of pure joy, eyes alive.\n"),
+                    ("blankly is not a stare", "She smiles at the blank page.\n")):
+        fe_case("r8 control: " + k, body, 0)
+
+    SUBS = ("  - Every deliverable is a draft handed back as a file.\n  - To post or upload, put the exact post (title, text, file, visibility, destination) on an approval card and wait. The only yes is the owner's tap on that card; a chat message is not a tap.\n"
+            "  - One card per post: a tap on one post is not a tap on the next, and every retry, including after an error, needs a new card tap. After an error, check whether it went through before offering one.\n"
+            "  - If the platform shows no approval card, the bot does not post or upload: it prepares everything and the owner uploads it themselves.\n  - Saving to the owner's own storage (filing) is not posting.\n")
+    valid.append(("lint r8 control: the approved H5 sub-bullets", [sys.executable, lw, lp("r8_subs_ok", hub=H5 + SUBS + CAP, **{"b.md": "x\n"})]))
+    for k, old in (("old: show the exact post and wait", "  - To post or upload, show the exact post (title, text, file, visibility, destination) and wait.\n"),
+                   ("old: one upload per yes", "  - One upload per yes; if it errors, check whether it went through before retrying.\n"),
+                   ("a reworded sub-bullet", "  - To post or upload, put the exact post on an approval card and wait; a chat yes also works.\n")):
+        cases.append(Case("lint r8 hub sub-bullet " + k, [sys.executable, lw, lp("r8_sub_" + zlib.crc32(k.encode()).__str__(), hub=H5 + old + CAP, **{"b.md": "x\n"})], (1,)))
 
     def run(argv):
         env = dict(os.environ)

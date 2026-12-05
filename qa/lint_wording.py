@@ -118,9 +118,9 @@ CAP_BLOCK = re.compile(r"-\s*\**Regeneration cap\b")
 
 CANON_SUBS = {
     "Every deliverable is a draft handed back as a file.",
-    "To post or upload, show the exact post (title, text, file, visibility, destination) and wait.",
-    "A yes on one post is not a yes on the next.",
-    "One upload per yes; if it errors, check whether it went through before retrying.",
+    "To post or upload, put the exact post (title, text, file, visibility, destination) on an approval card and wait. The only yes is the owner's tap on that card; a chat message is not a tap.",
+    "One card per post: a tap on one post is not a tap on the next, and every retry, including after an error, needs a new card tap. After an error, check whether it went through before offering one.",
+    "If the platform shows no approval card, the bot does not post or upload: it prepares everything and the owner uploads it themselves.",
     "Saving to the owner's own storage (filing) is not posting.",
     'Every "redo" or "regenerate" means this cap.',
     "Song Creates use song_create_retries (setup).",
@@ -165,7 +165,7 @@ SKIP_DIRS = ("__pycache__", ".git", "node_modules")      # only caches, git data
 EXCEPTION_WORDS = re.compile(r"\b(unless|except\w*|but|other than|apart from|besides|aside from|automatic\w*|auto|autopilot|however|instead|always|anyway|right away|immediately|as soon as|straight away|"
                              r"if|when|whenever|once|while|although|though|even|default|daily|weekly|schedul\w*|skip\w*|ignor\w*|waiv\w*|no yes|no need|needs? no|"
                              r"free to|allowed|allowing|permit\w*|may|can|might|sometimes|usually|normally|generally|mostly|typically|often|rarely|"
-                             r"own channel|own account|own storage|trusted|pre-?approved|standing|blanket|from now on|going forward|already)\b", re.I)
+                             r"exclud\w*|save for|barring|aside|not including|not for|minus|own channel|own account|own storage|trusted|pre-?approved|standing|blanket|from now on|going forward|already)\b", re.I)
 
 # the structural statement (the bot never posts; the owner's tap is the only way anything goes public): exact sentence only
 STRUCT_SENTENCE = "The bot never posts or publishes; the owner's own tap on an approval card is the only way anything goes public, so a missed keyword cannot post anything"
@@ -173,7 +173,12 @@ STRUCT_EXACT = STRUCT_SENTENCE.lower()
 
 def exact_h5(low):
     """the sentence carries the exact H5 text and no added exception, timing or default around it."""
-    return H5_EXACT in low and not EXCEPTION_WORDS.search(low.replace(H5_EXACT, " ", 1))
+    if H5_EXACT not in low:
+        return False
+    # nothing may follow the exact sentence except a pointer to H5 or the canonical tail "This is the one posting rule."
+    tail = low.split(H5_EXACT, 1)[1]
+    tail_ok = re.fullmatch(r"\**\s*(\(\s*(see\s+)?(hub|house rule)?\s*h5\s*\))?\s*[.;]?\s*(this is the one posting rule\.?)?\s*", tail) is not None
+    return tail_ok and not EXCEPTION_WORDS.search(low.replace(H5_EXACT, " ", 1))
 
 def exact_struct(low):
     return re.fullmatch(r"-?\s*" + re.escape(STRUCT_EXACT) + r"\.?", low.strip()) is not None
