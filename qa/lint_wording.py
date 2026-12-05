@@ -4,7 +4,8 @@
 Run it after any edit to a skill or a status doc:   python3 lint_wording.py <skills_folder> [--hub FILE] [--notes PATH]... [--skip TEXT]...
 `skills_folder` is required. `--hub` names the hub file that holds the canonical H5, spend and retry-cap definitions (default: video-bot.md), so the linter works on this pack's layout as well as a skills/video-bot/SKILL.md tree. When a README.md or an optional docs/ folder sits next to that skills folder, those docs are checked too. `--notes PATH` (repeatable; a file or a folder, searched for .md,
 .json, .yaml, .yml, .txt) adds more docs, such as the owner's own notes or the draft profile; `--skip TEXT` leaves out any path that
-contains TEXT. Exit 0 = clean, 1 = at least one violation (printed as file:line: rule: sentence).
+contains TEXT. Doc suffixes are matched in any letter case (.MD and .markdown are linted). An unreadable folder, a folder-link loop, an empty or root `--skip`, a repeated `--hub`, or no file left to lint is NOT RUN (exit 3); folder links are followed.
+Exit 0 = clean, 1 = at least one violation (printed as file:line: rule: sentence), 3 = NOT RUN.
 
 EVERY rule runs on EVERY doc it scans (skills, status docs, notes, JSON profile). There are no doc-specific subsets. The only exemptions
 are the hub's own H5, spend and regeneration-cap definitions (the sources; skipped wherever the hub file is passed, as a skill or as a notes doc), and, for rule D, the gate-results file (it holds the list).
@@ -139,7 +140,7 @@ STATUS_WORDS = re.compile(r"((?-i:\bNOT RUN\b)|\bopen(\s+items?)?\W*:|^\W*#+\s*o
     r"|\bnot\s+yet\s+(run|done|checked|reviewed|tested|verified|started)\b|\bnot\s+done\s+yet\b|\byet\s+to\s+(be\s+)?(run|done|checked|reviewed|do)\b"
     r"|\bneeds?\s+(a\s+)?(human|ear-?check|eye-?check)\b|\b(has|have)\s+not\s+been\s+(run|done|checked|reviewed)\b|\bremains?\s+open\b|\bonly\s+a\s+paper\s+dry-?run\b|\bno\s+(real|live)\b[^.]*\bhave\s+been\s+run\b)", re.I)
 STATUS_POINTER = re.compile(r"gate-results\S*\s*,?\s*(the\s+)?[\"“]?open list", re.I)
-DOC_SUFFIXES = (".md", ".yaml", ".yml", ".txt", ".json")
+DOC_SUFFIXES = (".md", ".markdown", ".yaml", ".yml", ".txt", ".json")     # matched case-insensitively
 SKIP_DIRS = ("__pycache__", ".git", "models", "node_modules")
 
 def check_sentence(rel, n, s, block, status_source=False):
@@ -186,15 +187,14 @@ def lint_file(path, rel, hub=False):
     return bad
 
 def expand(paths, skip=()):
-    """files from a list of files and folders (docs only, in a stable order); `skip` drops any path that contains one of its texts."""
+    """files from a list of files and folders (docs only, any letter case, in a stable order; an unreadable folder or a link loop raises
+    InvalidInput, folder links are followed); `skip` drops any path that contains one of its texts."""
     out = []
     for p in paths:
         if os.path.isfile(p):
             out.append(p)
         elif os.path.isdir(p):
-            for dp, dn, fn in os.walk(p):
-                dn[:] = sorted(d for d in dn if d not in SKIP_DIRS)
-                out += [os.path.join(dp, f) for f in sorted(fn) if f.endswith(DOC_SUFFIXES) and f != "MAPPING.md"]
+            out += [f for f in V_.walk_files(p, SKIP_DIRS) if f.lower().endswith(DOC_SUFFIXES) and os.path.basename(f).lower() != "mapping.md"]
     return [f for f in out if not any(t in f for t in skip)]
 
 def _is_hub(path, hub):
@@ -233,10 +233,13 @@ if __name__ == "__main__":
             sys.exit(0)
         if not args:
             print("NOT RUN: pass a skills folder to lint"); sys.exit(3)
+        V_.reject_repeats(args, repeatable=("--notes", "--skip"))
         while i < len(args):
             if args[i] == "--notes" and i + 1 < len(args):
                 notes.append(args[i + 1]); i += 2
             elif args[i] == "--skip" and i + 1 < len(args):
+                if args[i + 1].strip().strip("/\\.") == "":
+                    print("NOT RUN: --skip needs a path text that is not empty, '/' or '.' (it would match every file)"); sys.exit(3)
                 skip.append(args[i + 1]); i += 2
             elif args[i] == "--hub" and i + 1 < len(args):
                 hub = args[i + 1]; i += 2
@@ -249,13 +252,16 @@ if __name__ == "__main__":
         root = folder
         if not os.path.isdir(root):
             print(f"NOT RUN: {root} is not a folder"); sys.exit(3)
-        md = []
-        for dp, dn, fn in os.walk(root):
-            md += [os.path.join(dp, f) for f in fn if f.endswith(".md")]
+        md = [f for f in V_.walk_files(root, SKIP_DIRS) if f.lower().endswith((".md", ".markdown"))]
+        left = expand([root], skip)
+        if not left:
+            print(f"NOT RUN: no file left to lint in {root} (nothing matches the doc suffixes, or --skip removed everything)"); sys.exit(3)
         if not md:
             print(f"NOT RUN: no markdown files in {root}"); sys.exit(3)
         if not any(_is_hub(p, hub) for p in md):
             print(f"NOT RUN: hub file {hub} not found in {root}"); sys.exit(3)
+        if not any(_is_hub(p, hub) for p in left):
+            print(f"NOT RUN: --skip removed the hub file {hub}; it must be linted"); sys.exit(3)
         if not V_.hub_has_h5([p for p in md if _is_hub(p, hub)]):
             print(f"NOT RUN: hub file {hub} has no exact H5 definition"); sys.exit(3)
         missing = [n for n in notes if not os.path.exists(n)]

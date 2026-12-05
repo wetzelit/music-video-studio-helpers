@@ -51,10 +51,11 @@ def track(path,width=960,keep_pts=False):
     return {'path':path,'fps':fps,'W':W,'H':H,'frames':out}
 if __name__=='__main__':
     try:
-        ap=argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('out'); ap.add_argument('--width',type=int,default=960)
-        a=ap.parse_args()
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import validate as V_
+        ap=V_.strict_parser(); ap.add_argument('clip'); ap.add_argument('out'); ap.add_argument('--width',type=int,default=960)
+        a=V_.parse_strict(ap)
+        V_.safe_output(a.out, [a.clip], ('fps','frames'))
         V_.in_range(a.width, 64, 4096, '--width')
         if not os.path.exists(MODEL):
             print('NOT RUN: face_landmarker.task not found at '+MODEL+'; download https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task or set FACE_LANDMARKER_TASK'); sys.exit(3)

@@ -6,6 +6,8 @@ def _not_run_missing(e):
     print(_j.dumps({"verdict": "NOT RUN", "reason": "missing Python package: " + str(getattr(e, "name", e)) + ". Install with: python3 -m pip install -r requirements.txt (from the root of this helpers repo)"})); _s.exit(3)
 try:
     import sys, json, subprocess, argparse, os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import validate as V_
     import numpy as np
     import cv2
 except ImportError as _e:
@@ -51,7 +53,8 @@ def cut_list(path, W=160, H=90):
     return dict(path=path, fps=fps, duration=round(len(F)/fps, 3), cuts=cuts, shots=[[edges[i], edges[i+1]] for i in range(len(edges)-1)])
 if __name__ == '__main__':
     try:
-        ap = argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('--json'); a = ap.parse_args()
+        ap = V_.strict_parser(); ap.add_argument('clip'); ap.add_argument('--json'); a = V_.parse_strict(ap)
+        if a.json: V_.safe_output(a.json, [a.clip], ('cuts', 'shots'))
         try:
             r = cut_list(a.clip)
         except (FileNotFoundError, subprocess.CalledProcessError, KeyError, TypeError, ValueError, json.JSONDecodeError, IndexError, OSError) as e:

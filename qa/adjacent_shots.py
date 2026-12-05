@@ -2,9 +2,10 @@
 """adjacent_shots.py: fail when two adjacent picture shots have the same camera move and framing.
 
 Usage: python3 adjacent_shots.py shots.json
-shots.json holds a "shots" list. Each shot has id, start, end, move, framing, and kind
+shots.json holds a "shots" list (strict JSON: no duplicate keys, no NaN). Each shot has id, start, end, move, framing, and kind
 ("picture" or "card"). Title and end cards are skipped, as they are in the cut-pace gate.
-Exit 0 = pass, 1 = at least one repeated move-and-framing pair, 3 = the file is missing or unreadable.
+Exit 0 = pass, 1 = at least one repeated move-and-framing pair, 3 = NOT RUN (missing, unreadable or invalid input).
+A move or framing is compared with case, accents, spaces, hyphens and punctuation ignored ("push in", "push-in." and "Push-In" are one move).
 
 When a middle shot is dropped, re-run this on the shots that are now next to each other.
 The list is the current cut, not the old board.
@@ -16,6 +17,11 @@ import validate as V_
 def norm(s):
     """the shared text normalizer (validate.normalize_text), then lower case and single spaces."""
     return re.sub(r"\s+", " ", V_.normalize_text(s or "", "shots text").strip().lower())
+
+def key(s):
+    """the comparison key for a move or framing: normalized text with every space, hyphen and punctuation mark dropped, so
+    "push-in", "push in", "Push-In." and "pushin" are the same move, and accents are ignored."""
+    return "".join(ch for ch in V_.fold_accents(norm(s)) if ch.isalnum())
 
 def kind_of(s):
     """"picture" (default) or "card", after the shared normalizer; anything else is NOT RUN."""
@@ -30,9 +36,9 @@ def check(shots):
     pics = sorted(pics, key=lambda s: float(s.get("start", 0)))
     bad = []
     for a, b in zip(pics, pics[1:]):
-        move, fr = norm(a.get("move")), norm(a.get("framing"))
-        if move and fr and move == norm(b.get("move")) and fr == norm(b.get("framing")):
-            bad.append((a.get("id"), b.get("id"), move, fr))
+        move, fr = key(a.get("move")), key(a.get("framing"))
+        if move and fr and move == key(b.get("move")) and fr == key(b.get("framing")):
+            bad.append((a.get("id"), b.get("id"), norm(a.get("move")), norm(a.get("framing"))))
     return bad
 
 def self_test():
@@ -76,7 +82,7 @@ if __name__ == "__main__":
         if not os.path.isfile(path):
             print(f"NOT RUN: {path} is not a file"); sys.exit(3)
         try:
-            data = json.loads(V_.read_text(path, normalize=False), parse_constant=lambda c: (_ for _ in ()).throw(V_.InvalidInput("JSON constant %s is not a number" % c)))
+            data = V_.load_json(path, (dict, list))
             shots = data["shots"] if isinstance(data, dict) else data
         except Exception as e:
             print(f"NOT RUN: cannot read {path}: {e}"); sys.exit(3)
@@ -85,7 +91,7 @@ if __name__ == "__main__":
         n_pic = sum(1 for s in shots if kind_of(s) != "card")
         if n_pic < 2:
             print(f"NOT RUN: {path} has fewer than 2 picture shots"); sys.exit(3)
-        nofield = [s.get("id") for s in shots if kind_of(s) != "card" and not (norm(s.get("move")) and norm(s.get("framing")))]
+        nofield = [s.get("id") for s in shots if kind_of(s) != "card" and not (key(s.get("move")) and key(s.get("framing")))]
         if nofield:
             print(f"NOT RUN: picture shots without move or framing: {nofield[:5]}"); sys.exit(3)
         try:

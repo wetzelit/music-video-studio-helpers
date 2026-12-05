@@ -11,7 +11,7 @@ Usage: python3 qa/probe_invalid.py [--seed N] [--n N] [--python PATH]
   --face-clip F   optional video with one clear face: adds valid base runs of hair_lock.py and face_track.py
 Needs ffmpeg and numpy. Exit 0 = every case behaved, 1 = at least one miss, 3 = cannot start (no ffmpeg or numpy).
 """
-import argparse, copy, json, math, os, random, shutil, struct, subprocess, sys, tempfile, wave
+import argparse, copy, json, math, zlib, os, random, shutil, struct, subprocess, sys, tempfile, wave
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
@@ -174,8 +174,8 @@ def main():
     for k in ("luma", "warm"): mut("light_continuity", (k,), rand_bad_nonnull(rng) + [0])
     mut("light_continuity", ("clip",), [os.path.join(tmp, "missing.mp4"), F["notmedia.mp4"], F["empty.txt"], F["bin.dat"], tmp, F["vocal.wav"]])
     # gates command line itself
-    cases += [Case("gates: unknown gate", [sys.executable, os.path.join(HERE, "gates.py"), "nope", "{}"], (2, 3)),
-              Case("gates: no json", [sys.executable, os.path.join(HERE, "gates.py"), "cut_pace"], (2, 3))]
+    cases += [Case("gates: unknown gate", [sys.executable, os.path.join(HERE, "gates.py"), "nope", "{}"], (3,)),
+              Case("gates: no json", [sys.executable, os.path.join(HERE, "gates.py"), "cut_pace"], (3,))]
     for raw in ("not json", "[]", "5", "null", "{}", '{"shots": 5}', "@" + os.path.join(tmp, "missing.json"), "@" + F["empty.txt"], '{"bogus": 1}'):
         cases.append(Case("gates cut_pace raw %s" % raw[:30], [sys.executable, os.path.join(HERE, "gates.py"), "cut_pace", raw]))
 
@@ -185,12 +185,12 @@ def main():
         valid.append((script + " base", [py_, sp, clip]))
         spans = [("--start", v) for v in ("-5", "nan", "inf", "-inf", "1e9", "99", str(-rng.uniform(0.1, 50)), str(rng.uniform(50, 1e4)))]
         spans += [("--end", v) for v in ("0", "-1", "nan", "inf", "-inf", "1e9", "99", str(-rng.uniform(0.1, 50)))]
-        for k, v in spans: cases.append(Case("%s %s %s" % (script, k, v), [py_, sp, clip, k, v], (2, 3) if (v == "-inf" and script == "hair_lock.py") else (3,)))   # argparse reads "-inf" as an option: a usage error, exit 2
+        for k, v in spans: cases.append(Case("%s %s %s" % (script, k, v), [py_, sp, clip, k, v], (3,)))   # argparse reads "-inf" as an option: a usage error, now NOT RUN (exit 3)
         for s, e in ((1.5, 0.5), (1, 1), (0, 0.05), (1.99, 2.0), (5, 6), (-1, 1), (0, 60)) + tuple((rng.uniform(1, 2), rng.uniform(0, 1)) for _ in range(a.n)):
             cases.append(Case("%s span %.2f..%.2f" % (script, s, e), [py_, sp, clip, "--start", str(s), "--end", str(e)]))
         for c in ("missing.mp4", "notmedia.mp4", "empty.txt", "bin.dat", "vocal.wav"):
             cases.append(Case("%s clip %s" % (script, c), [py_, sp, os.path.join(tmp, c)]))
-        cases += [Case(script + " directory", [py_, sp, tmp]), Case(script + " no args", [py_, sp], (2, 3))]
+        cases += [Case(script + " directory", [py_, sp, tmp]), Case(script + " no args", [py_, sp], (3,))]
     cases += [Case("zoom_trend --expect bogus", [sys.executable, os.path.join(HERE, "zoom_trend.py"), F["clip.mp4"], "--expect", "sideways"]),
               Case("hair_lock --drift-max 0", [py, os.path.join(HERE, "hair_lock.py"), F["clip.mp4"], "--drift-max", "0"]),
               Case("hair_lock --drift-max nan", [py, os.path.join(HERE, "hair_lock.py"), F["clip.mp4"], "--drift-max", "nan"]),
@@ -204,7 +204,7 @@ def main():
         cases.append(Case("cuts clip %s" % c, [sys.executable, os.path.join(HERE, "cuts.py"), os.path.join(tmp, c)]))
     cases += [Case("cuts audio-only file", [sys.executable, os.path.join(HERE, "cuts.py"), F["vocal.wav"]]), Case("cuts directory", [sys.executable, os.path.join(HERE, "cuts.py"), tmp]),
               Case("face_track clip with no face", [py, os.path.join(HERE, "face_track.py"), F["clip.mp4"], os.path.join(tmp, "o.json")]),
-              Case("face_track no args", [py, os.path.join(HERE, "face_track.py")], (2, 3)), Case("cuts no args", [sys.executable, os.path.join(HERE, "cuts.py")], (2, 3))]
+              Case("face_track no args", [py, os.path.join(HERE, "face_track.py")], (3,)), Case("cuts no args", [sys.executable, os.path.join(HERE, "cuts.py")], (3,))]
     valid.append(("cuts base", [sys.executable, os.path.join(HERE, "cuts.py"), F["clip.mp4"]]))
 
     # ---- adjacent_shots
@@ -220,7 +220,7 @@ def main():
     for k, v in variants.items(): cases.append(Case("adjacent_shots " + k, [sys.executable, ad, shots_file("sh_%s.json" % k.replace(" ", "_"), {"shots": v})]))
     for k, raw in (("not json", "nope"), ("empty file", ""), ("object without shots", "{}"), ("number", "5"), ("null", "null")):
         cases.append(Case("adjacent_shots " + k, [sys.executable, ad, shots_file("raw_%s.json" % k.replace(" ", "_"), raw)]))
-    cases += [Case("adjacent_shots missing", [sys.executable, ad, os.path.join(tmp, "missing.json")]), Case("adjacent_shots directory", [sys.executable, ad, tmp]), Case("adjacent_shots no args", [sys.executable, ad], (2, 3))]
+    cases += [Case("adjacent_shots missing", [sys.executable, ad, os.path.join(tmp, "missing.json")]), Case("adjacent_shots directory", [sys.executable, ad, tmp]), Case("adjacent_shots no args", [sys.executable, ad], (3,))]
     cases.append(Case("adjacent_shots repeated move is a FAIL, not a pass", [sys.executable, ad, shots_file("rep.json", {"shots": [shot(0, move="push-in"), shot(1, move="push-in")]})], (1,)))
 
     # ---- flat-emotion-check.sh
@@ -250,16 +250,16 @@ def main():
     # ---- run_regression
     rr = os.path.join(ROOT, "run_regression.py")
     def manifest(name, data): return shots_file(name, data)
-    clip = lambda **kw: dict(dict(id="c", kind="control", target_gate="cut_pace", why="x", video=F["clip.mp4"], gates=["cut_pace"], shots=[[0, 4], [4, 8]], sung=[False, False]), **kw)
+    clip = lambda **kw: dict(dict(id="c", kind="control", target_gate="cut_pace", why="x", video="clip.mp4", gates=["cut_pace"], shots=[[0, 4], [4, 8]], sung=[False, False]), **kw)
     valid.append(("run_regression base", [sys.executable, rr, "--manifest", manifest("man_ok.json", {"clips": [clip()]})]))
     for k, v in (("empty clips", {"clips": []}), ("no clips key", {}), ("clips not a list", {"clips": 5}), ("clip not object", {"clips": ["x"]}), ("bad kind", {"clips": [clip(kind="maybe")]}),
                  ("missing why", {"clips": [{k_: v_ for k_, v_ in clip().items() if k_ != "why"}]}), ("target not in gates", {"clips": [clip(target_gate="light")]}),
-                 ("video missing", {"clips": [clip(video=os.path.join(tmp, "missing.mp4"))]}), ("nan floor_db", {"clips": [clip(floor_db=NAN)]}), ("negative bpm", {"clips": [clip(bpm=-120)]}),
+                 ("video missing", {"clips": [clip(video="missing.mp4")]}), ("nan floor_db", {"clips": [clip(floor_db=NAN)]}), ("negative bpm", {"clips": [clip(bpm=-120)]}),
                  ("gate cannot run", {"clips": [clip(shots=[[0, 4]], sung=[False])]}), ("negative shots", {"clips": [clip(shots=[[-8, -4], [-4, 0]])]}),
                  ("string sung flags", {"clips": [clip(sung=["no", "no"])]})):
         cases.append(Case("run_regression " + k, [sys.executable, rr, "--manifest", manifest("man_%s.json" % k.replace(" ", "_"), v)]))
     cases += [Case("run_regression missing manifest", [sys.executable, rr, "--manifest", os.path.join(tmp, "missing.json")]), Case("run_regression bad json", [sys.executable, rr, "--manifest", F["clean.txt"]]),
-              Case("run_regression no args", [sys.executable, rr], (2, 3))]
+              Case("run_regression no args", [sys.executable, rr], (3,))]
 
     # ---- align_lyrics
     al = os.path.join(ROOT, "audio", "align_lyrics.py"); lyr = shots_file("lyrics.txt", "[Verse]\nhello there world\n")
@@ -269,7 +269,7 @@ def main():
     cases += [Case("align_lyrics missing audio", [sys.executable, al, "--audio", os.path.join(tmp, "m.wav"), "--lyrics", lyr, "--out-json", os.path.join(tmp, "o.json")]),
               Case("align_lyrics empty lyrics", [sys.executable, al, "--audio", F["vocal.wav"], "--lyrics", F["empty.txt"], "--out-json", os.path.join(tmp, "o.json")]),
               Case("align_lyrics not audio", [sys.executable, al, "--audio", F["notmedia.wav"], "--lyrics", lyr, "--out-json", os.path.join(tmp, "o.json")]),
-              Case("align_lyrics no args", [sys.executable, al], (2, 3))]
+              Case("align_lyrics no args", [sys.executable, al], (3,))]
 
 
     # ================= r5: absurd values, coverage, strict types, text normalizing, extra arguments, encodings =================
@@ -326,14 +326,14 @@ def main():
     cases += [Case("zoom_trend --self-test with a clip", [sys.executable, zt_, "--self-test", F["clip.mp4"]]), Case("zoom_trend flag first", [sys.executable, zt_, "--start", "0", F["clip.mp4"]])]
     for script, pre, pyx in (("hair_lock.py", [F["clip.mp4"]], py), ("cuts.py", [F["clip.mp4"]], sys.executable), ("face_track.py", [F["clip.mp4"], os.path.join(tmp, "o.json")], py)):
         for extra in (["junk"], ["--bogus"], ["--start"]):
-            cases.append(Case("%s extra %s" % (script, extra), [pyx, os.path.join(HERE, script)] + pre + extra, (2, 3)))
+            cases.append(Case("%s extra %s" % (script, extra), [pyx, os.path.join(HERE, script)] + pre + extra, (3,)))
     cases.append(Case("face_track --width 1e300", [py, os.path.join(HERE, "face_track.py"), F["clip.mp4"], os.path.join(tmp, "o.json"), "--width", "100000"], (3,)))
     cases.append(Case("lint extra folder", [sys.executable, lw, folder("lint_ok", {}), folder("lint_ok", {})]))
     for extra in (["--bogus"], ["--bogus", "x"], ["junk"], ["--hub"], ["--notes"]): cases.append(Case("lint extra %s" % extra, [sys.executable, lw, folder("lint_ok", {})] + extra))
     cases += [Case("flat-emotion unknown option", ["bash", fe, "--bogus", F["clean.txt"]]), Case("flat-emotion option after file", ["bash", fe, F["clean.txt"], "-x"]),
-              Case("run_regression extra", [sys.executable, rr, "--manifest", manifest("man_ok2.json", {"clips": [clip()]}), "junk"], (2, 3)),
-              Case("run_regression unknown flag", [sys.executable, rr, "--manifest", manifest("man_ok3.json", {"clips": [clip()]}), "--bogus"], (2, 3)),
-              Case("align_lyrics extra", base + ["junk"], (2, 3)), Case("align_lyrics --pad 1e300", base + ["--pad", "1e300"]), Case("align_lyrics --pad 31", base + ["--pad", "31"])]
+              Case("run_regression extra", [sys.executable, rr, "--manifest", manifest("man_ok2.json", {"clips": [clip()]}), "junk"], (3,)),
+              Case("run_regression unknown flag", [sys.executable, rr, "--manifest", manifest("man_ok3.json", {"clips": [clip()]}), "--bogus"], (3,)),
+              Case("align_lyrics extra", base + ["junk"], (3,)), Case("align_lyrics --pad 1e300", base + ["--pad", "1e300"]), Case("align_lyrics --pad 31", base + ["--pad", "31"])]
     for k, v in (("floor_db", -1000), ("floor_db", 1e300), ("bpm", 1e-9), ("bpm", 1e300), ("bpm", 301)):
         cases.append(Case("run_regression %s %s" % (k, v), [sys.executable, rr, "--manifest", manifest("man_%s_%s.json" % (k, abs(v)), {"clips": [clip(**{k: v})]})]))
     # F10: look-alike characters in shot files (the same move written two ways is one move: FAIL, never PASS; a homoglyph is NOT RUN)
@@ -393,6 +393,7 @@ def main():
     # in-process checks of the shared validator itself (every one must raise InvalidInput)
     sys.path.insert(0, HERE)
     import validate as V
+    tol0 = json.load(open(os.path.join(HERE, "tolerances.json")))
     units = [("in_range bool", lambda: V.in_range(True, 0, 9)), ("in_range str", lambda: V.in_range("1", 0, 9)), ("in_range nan", lambda: V.in_range(NAN, 0, 9)),
              ("in_range inf", lambda: V.in_range(INF, -INF, INF)), ("in_range low", lambda: V.in_range(-1, 0, 9)), ("in_range high", lambda: V.in_range(1e300, 0, 9)),
              ("in_range None", lambda: V.in_range(None, 0, 9)), ("in_range list", lambda: V.in_range([1], 0, 9)), ("time over an hour", lambda: V.time_s(3600.5)),
@@ -408,9 +409,229 @@ def main():
              ("text control characters", lambda: V.normalize_text("a\x00b")), ("text NUL as UTF-16", lambda: V.normalize_text("w\x00a\x00")),
              ("read_text missing", lambda: V.read_text(os.path.join(tmp, "missing.txt"))), ("read_text UTF-16", lambda: V.read_text(F["utf16.txt"])),
              ("read_text Latin-1", lambda: V.read_text(F["latin1.txt"])), ("hub_has_h5 UTF-16", lambda: V.hub_has_h5([F["utf16.txt"]]))]
+    units += [("no_dup_pairs", lambda: V.no_dup_pairs([("a", 1), ("a", 2)])), ("loads_json duplicate", lambda: V.loads_json('{"a": 1, "a": 1}')), ("loads_json NaN", lambda: V.loads_json('{"a": NaN}')),
+              ("loads_json Infinity", lambda: V.loads_json('{"a": -Infinity}')), ("loads_json list for object", lambda: V.loads_json("[1]")), ("loads_json string", lambda: V.loads_json('"x"')),
+              ("loads_json null", lambda: V.loads_json("null")), ("loads_json deep nesting", lambda: V.loads_json("[" * 100000 + "]" * 100000, top=list)), ("loads_json truncated", lambda: V.loads_json('{"a": ')),
+              ("loads_json object for list", lambda: V.loads_json("{}", top=list)), ("reject_repeats", lambda: V.reject_repeats(["--a", "1", "--a", "2"])), ("reject_repeats = form", lambda: V.reject_repeats(["--a=1", "--a", "2"])),
+              ("safe_output equals an input", lambda: V.safe_output(F["clip.mp4"], [F["clip.mp4"]], ("x",))), ("safe_output folder", lambda: V.safe_output(tmp, [], ("x",))),
+              ("safe_output unrelated file", lambda: V.safe_output(F["clean.txt"], [], ("verdict",))), ("safe_output json without the marker", lambda: V.safe_output(F["face.json"], [], ("verdict",))),
+              ("safe_output no marker", lambda: V.safe_output(F["face.json"], [], ())), ("inside_folder absolute", lambda: V.inside_folder(tmp, F["clip.mp4"])), ("inside_folder dot-dot", lambda: V.inside_folder(tmp, "../x")),
+              ("inside_folder missing", lambda: V.inside_folder(tmp, "nothere.mp4")), ("inside_folder empty", lambda: V.inside_folder(tmp, "")), ("inside_folder not text", lambda: V.inside_folder(tmp, 5)),
+              ("is_video text", lambda: V.is_video(F["clean.txt"])), ("is_video wav", lambda: V.is_video(F["vocal.wav"])), ("walk_files missing", lambda: V.walk_files(os.path.join(tmp, "missing"))),
+              ("text IPA mixed", lambda: V.normalize_text("de\u0251dpan")), ("text Latin Extended-B mixed", lambda: V.normalize_text("de\u01cedpan")),
+              ("check_tolerances list", lambda: V.check_tolerances([])), ("check_tolerances drift 8", lambda: V.check_tolerances(setp(tol0, ("hair_lock", "drift_max"), 8))),
+              ("check_tolerances empty", lambda: V.check_tolerances({}))]
     clean_text = [("NFKC full width", V.normalize_text("\uff53\uff54\uff4f\uff49\uff43") == "stoic"), ("soft hyphen", V.normalize_text("dead\u00adpan") == "deadpan"),
                   ("zero width", V.normalize_text("a\u200bb") == "ab"), ("no-break space", V.normalize_text("a\u00a0b") == "a b"), ("dash look-alikes", V.normalize_text("a\u2011b\u2013c\u2212d") == "a-b-c-d"),
-                  ("newlines kept", V.normalize_text("a\r\nb\nc").count("\n") == 2), ("in_range ok", V.in_range(5, 0, 9) == 5.0), ("time ok", V.time_s(3600) == 3600.0), ("span ok", V.span(0, 10, 10) == (0.0, 10.0))]
+                  ("newlines kept", V.normalize_text("a\r\nb\nc").count("\n") == 2), ("in_range ok", V.in_range(5, 0, 9) == 5.0), ("time ok", V.time_s(3600) == 3600.0), ("span ok", V.span(0, 10, 10) == (0.0, 10.0)),
+                  ("CGJ dropped", V.normalize_text("dead\u034fpan") == "deadpan"), ("variation selector dropped", V.normalize_text("dead\ufe0fpan") == "deadpan"), ("Hangul filler dropped", V.normalize_text("dead\u3164pan") == "deadpan"),
+                  ("accent kept", V.normalize_text("caf\u00e9") == "caf\u00e9"), ("decomposed accent composed", V.normalize_text("cafe\u0301") == "caf\u00e9"), ("loads_json ok", V.loads_json('{"a": [1, 2]}') == {"a": [1, 2]}),
+                  ("loads_json list ok", V.loads_json("[1]", top=list) == [1]), ("the shipped tolerances pass", V.check_tolerances(tol0) is tol0), ("drift 2.0 passes", V.check_tolerances(setp(tol0, ("hair_lock", "drift_max"), 2.0)) is not None),
+                  ("drift 1.0 passes", V.check_tolerances(setp(tol0, ("hair_lock", "drift_max"), 1.0)) is not None), ("inside_folder ok", V.inside_folder(tmp, "clip.mp4").endswith("clip.mp4")),
+                  ("is_video ok", V.is_video(F["clip.mp4"]) == F["clip.mp4"]), ("reject_repeats ok", V.reject_repeats(["--a", "1", "--b", "2", "--n", "x", "--n", "y"], repeatable=("--n",)) is None)]
+
+
+    # ================= r6: duplicate JSON keys, shots inside the media, tolerances, manifest paths, repeated options, hidden marks, negation, link loops =================
+    import hashlib, stat
+    def sha(p): return hashlib.sha1(open(p, "rb").read()).hexdigest()
+    def dup_raw(obj, key, other):
+        """the JSON of obj with `key` given a second time (the last copy wins in a lenient parser)."""
+        return json.dumps(obj)[:-1] + ", %s: %s}" % (json.dumps(key), json.dumps(other))
+    untouched = {p: sha(p) for p in (F["clip.mp4"], F["vocal.wav"], F["face.json"], F["clean.txt"])}
+    # G1: every key of every gate input, given twice (same value and a different one), inline and as @file
+    for g, kw in BASE.items():
+        for k in kw:
+            other = kw[k] if isinstance(kw[k], (str, int, float)) is False else ("x" if isinstance(kw[k], str) else 1)
+            for tag, o in (("same", kw[k]), ("other", other)):
+                cases.append(Case("gates %s duplicate key %s (%s)" % (g, k, tag), [sys.executable, os.path.join(HERE, "gates.py"), g, dup_raw(kw, k, o)]))
+        cases.append(Case("gates %s duplicate key in @file" % g, [sys.executable, os.path.join(HERE, "gates.py"), g, "@" + shots_file("dup_%s.json" % g, dup_raw(kw, list(kw)[0], list(kw.values())[0]))]))
+    cases.append(Case("gates cut_pace duplicate shots and sung (the planted 4 x 1 s sung fail hidden under a good copy)", [sys.executable, g_py, "cut_pace",
+                  '{"shots": [[0,1],[1,2],[2,3],[3,4]], "sung": [true,true,true,true], "shots": [[0,4],[4,8],[8,12],[12,16]], "sung": [false,false,false,false]}']))
+    cases.append(Case("gates light duplicate scenes", [sys.executable, g_py, "light_continuity", dup_raw(BASE["light_continuity"], "scenes", [0, 1])]))
+    for k, raw in (("shots dup key", dup_raw({"shots": [shot(0, move="push-in"), shot(1, move="push-in")]}, "shots", [shot(0), shot(1)])),
+                   ("move dup key", '{"shots": [{"id": "a", "start": 0, "end": 3, "move": "push-in", "framing": "wide"}, {"id": "b", "start": 3, "end": 6, "move": "push-in", "move": "static", "framing": "wide"}]}'),
+                   ("id dup key", '{"shots": [{"id": "a", "id": "b", "start": 0, "end": 3, "move": "push-in", "framing": "wide"}, {"id": "c", "start": 3, "end": 6, "move": "push-in", "framing": "wide"}]}')):
+        cases.append(Case("adjacent_shots " + k, [sys.executable, ad, shots_file("dupk_%s.json" % k.replace(" ", "_"), raw)]))
+    cases.append(Case("adjacent_shots top-level string", [sys.executable, ad, shots_file("top_str.json", '"x"')]))
+    cases.append(Case("face_json duplicate fps", [sys.executable, g_py, "lipsync_quality", json.dumps(dict(BASE["lipsync_quality"], face_json=shots_file("face_dupfps.json", json.dumps(dict(fps=25, frames=[dict(ok=True, mar=0.3)] * 250))[:-1] + ', "fps": 1}')))]))
+    cases.append(Case("face_json top-level list", [sys.executable, g_py, "lipsync_quality", json.dumps(dict(BASE["lipsync_quality"], face_json=shots_file("face_toplist.json", "[1, 2]")))]))
+    cases.append(Case("manifest duplicate clips", [sys.executable, rr, "--manifest", manifest("man_dupclips.json", dup_raw({"clips": [clip(shots=[[0, 1], [1, 2]], sung=[True, True])]}, "clips", [clip()]))]))
+    cases.append(Case("manifest duplicate keys in a clip", [sys.executable, rr, "--manifest", manifest("man_dupclipkey.json", '{"clips": [' + dup_raw(clip(), "shots", [[0, 4], [4, 8]]) + ']}')]))
+    cases.append(Case("manifest top-level list", [sys.executable, rr, "--manifest", manifest("man_toplist.json", [clip()])]))
+    # G2: light-continuity shots tile and cover the clip (clip.mp4 is 2 s)
+    LB = BASE["light_continuity"]
+    for k, sh in (("the same shot twice", [[0, 1], [0, 1]]), ("overlap", [[0, 1.5], [1, 2]]), ("gap", [[0, 0.8], [1.2, 2]]), ("stops early (partial list)", [[0, 0.5], [0.5, 1.0]]),
+                  ("starts late", [[0.6, 1.2], [1.2, 2]]), ("out of order", [[1, 2], [0, 1]]), ("one shot", [[0, 2]])):
+        cases.append(Case("light_continuity shots " + k, G("light_continuity", dict(LB, shots=sh))))
+    # G3: every word lies inside the vocal (10 s) and the face track (10 s); a word 3590 s past the audio covers every silent span
+    for k, w in (("0-3600", dict(word="x", start=0, end=3600)), ("ends 0.5 s past the audio", dict(word="x", start=9.8, end=10.5)), ("starts at the end", dict(word="x", start=10.0, end=10.4)),
+                 ("starts after the end", dict(word="x", start=11, end=12)), ("1e300", dict(word="x", start=0, end=1e300))):
+        cases.append(Case("mouth_to_vocal word " + k, G("mouth_to_vocal", dict(BASE["mouth_to_vocal"], words=BASE["mouth_to_vocal"]["words"] + [w]))))
+        cases.append(Case("lipsync_quality word " + k, G("lipsync_quality", dict(BASE["lipsync_quality"], words=BASE["lipsync_quality"]["words"] + [w]))))
+    for k, w in (("0-10 (the whole vocal)", dict(word="x", start=0, end=10)), ("1-9.5", dict(word="x", start=1, end=9.5)), ("8.5 s long", dict(word="x", start=0, end=8.5))):
+        cases.append(Case("mouth_to_vocal one word %s" % k, G("mouth_to_vocal", dict(BASE["mouth_to_vocal"], words=[w]))))
+        cases.append(Case("lipsync_quality a word %s" % k, G("lipsync_quality", dict(BASE["lipsync_quality"], words=BASE["lipsync_quality"]["words"] + [w]))))
+    cases.append(Case("mouth_to_vocal one word covers the whole vocal", G("mouth_to_vocal", dict(BASE["mouth_to_vocal"], words=[dict(word="x", start=0, end=3600)]))))
+    # G4: a --tol file is held to the same ranges as the overrides (every number: below its range, above it, and the wrong type)
+    def leaves(o, pre=()):
+        if isinstance(o, dict):
+            for k, v in o.items(): yield from leaves(v, pre + (k,))
+        elif isinstance(o, list):
+            for i, v in enumerate(o): yield from leaves(v, pre + (i,))
+        elif isinstance(o, (int, float)) and not isinstance(o, bool): yield pre
+    all_leaves = list(leaves(tol0))
+    tolman = manifest("man_tol.json", {"clips": [clip()]})
+    def tolfile(name, obj): return shots_file(name, obj)
+    for pth_ in all_leaves:
+        units_tol = [-5, 1e300, "x", True, None, [1]]
+        for v in units_tol:
+            t_ = setp(tol0, pth_, v)
+            units.append(("tolerances %s = %s" % (".".join(map(str, pth_)), json.dumps(v)), lambda t_=t_: V.check_tolerances(t_)))
+    for pth_ in rng.sample(all_leaves, min(len(all_leaves), 12 + 6 * a.n)):
+        for v in (-5, 1e300, "x"):
+            cases.append(Case("run_regression --tol %s = %s" % (".".join(map(str, pth_)), json.dumps(v)), [sys.executable, rr, "--manifest", tolman, "--tol", tolfile("tol_%s_%s.json" % ("_".join(map(str, pth_)), str(v).replace(".", "p")), setp(tol0, pth_, v))]))
+    for k, t_ in (("floor_s default -5, short_sung_s -1, budget_over_frac 1e300", setp(setp(setp(tol0, ("cut_pace", "floor_s", "default"), -5), ("cut_pace", "short_sung_s"), -1), ("cut_pace", "budget_over_frac"), 1e300)),
+                  ("drift_max 1e300", setp(tol0, ("hair_lock", "drift_max"), 1e300)), ("drift_max 8", setp(tol0, ("hair_lock", "drift_max"), 8)), ("drift_max 2.01", setp(tol0, ("hair_lock", "drift_max"), 2.01)),
+                  ("unknown section", dict(tol0, extra={"a": 1})), ("missing section", {k_: v_ for k_, v_ in tol0.items() if k_ != "light"}), ("unknown key", setp(tol0, ("light", "bogus"), 5)),
+                  ("floor 0.5", setp(tol0, ("cut_pace", "floor_s", "default"), 0.5)), ("short_sung_s 0.5 over_frac 5", setp(setp(tol0, ("cut_pace", "short_sung_s"), 0.5), ("cut_pace", "budget_over_frac"), 5)),
+                  ("budget low > high", setp(tol0, ("cut_pace", "budget_cpm", "default"), [30, 10])), ("budget not a pair", setp(tol0, ("cut_pace", "budget_cpm", "default"), [30])), ("top-level list", [tol0])):
+        cases.append(Case("run_regression --tol " + k, [sys.executable, rr, "--manifest", tolman, "--tol", tolfile("tolx_%s.json" % zlib.crc32(k.encode()), t_)]))
+    cases.append(Case("run_regression --tol with a duplicate key", [sys.executable, rr, "--manifest", tolman, "--tol", tolfile("tol_dup.json", dup_raw(tol0, "light", {"luma_jump": 20, "warm_cool_jump": 7}))]))
+    cases.append(Case("run_regression --tol the original values are valid", [sys.executable, rr, "--manifest", tolman, "--tol", tolfile("tol_same.json", tol0)], (0, 1)))
+    # G5: manifest paths exist, stay inside the manifest's folder, and the video passes ffprobe
+    try: os.symlink("/etc/hostname", os.path.join(tmp, "link_out.mp4"))
+    except OSError: pass
+    open(os.path.join(tmp, "victim.txt"), "w").write("IMPORTANT DATA"); untouched[os.path.join(tmp, "victim.txt")] = sha(os.path.join(tmp, "victim.txt"))
+    os.makedirs(os.path.join(tmp, "sub"), exist_ok=True); shutil.copy(F["clip.mp4"], os.path.join(tmp, "sub", "clip.mp4"))
+    paths = {"no video key": None, "video is a text file": "victim.txt", "video is wav": "vocal.wav", "video is notmedia.mp4": "notmedia.mp4", "video missing": "nothere.mp4", "video is a folder": "emptydir",
+             "absolute path": F["clip.mp4"], "/etc/passwd": "/etc/passwd", "dot-dot": "../clip.mp4", "dot-dot in the middle": "sub/../clip.mp4", "deep traversal": "../../../../../../etc/hostname",
+             "link out of the folder": "link_out.mp4", "empty string": "", "list": ["clip.mp4"], "number": 5, "backslash traversal": "..\\clip.mp4"}
+    for k, v in paths.items():
+        c_ = clip()
+        if v is None: del c_["video"]
+        else: c_["video"] = v
+        cases.append(Case("manifest " + k, [sys.executable, rr, "--manifest", manifest("man_p_%s.json" % k.replace(" ", "_").replace("/", "_"), {"clips": [c_]})]))
+    for fld in ("vocals", "inst", "ref_inst", "ref_vocals", "face_json"):
+        for k, v in (("absolute", F["vocal.wav"]), ("dot-dot", "../vocal.wav"), ("missing", "nothere.wav"), ("a folder", "emptydir")):
+            cases.append(Case("manifest %s %s" % (fld, k), [sys.executable, rr, "--manifest", manifest("man_f_%s_%s.json" % (fld, k.replace("-", "_").replace(" ", "_")), {"clips": [clip(**{fld: v})]})]))
+    open(os.path.join(tmp, "sub", "man_sub.json"), "w").write(json.dumps({"clips": [clip()]}))
+    cases.append(Case("manifest in a sub folder: video is read from that folder", [sys.executable, rr, "--manifest", os.path.join(tmp, "sub", "man_sub.json")], (0, 1)))
+    cases.append(Case("manifest face_json is a text file: read, never overwritten", [sys.executable, rr, "--manifest", manifest("man_victim.json", {"clips": [clip(target_gate="lipsync_quality", gates=["lipsync_quality"], face_json="victim.txt", words=words)]})]))
+    cases.append(Case("manifest video that is not a video but named mp4 (a text file renamed)", [sys.executable, rr, "--manifest", manifest("man_notmedia.json", {"clips": [clip(video="notmedia.mp4")]})]))
+    # outputs never overwrite an input, a folder, or a file the script did not write
+    outs = [("zoom_trend.py", sys.executable, [F["clip.mp4"]], "--json"), ("hair_lock.py", py, [F["clip.mp4"]], "--json"), ("cuts.py", sys.executable, [F["clip.mp4"]], "--json")]
+    for script, pyx, pre, flag in outs:
+        sp = os.path.join(HERE, script)
+        for k, target in (("the input clip", F["clip.mp4"]), ("a text file", os.path.join(tmp, "victim.txt")), ("a folder", tmp), ("a wav", F["vocal.wav"]), ("the face json", F["face.json"])):
+            cases.append(Case("%s %s writes over %s" % (script, flag, k), [pyx, sp] + pre + [flag, target]))
+    cases.append(Case("face_track output is the input clip", [py, os.path.join(HERE, "face_track.py"), F["clip.mp4"], F["clip.mp4"]]))
+    cases.append(Case("face_track output is a text file", [py, os.path.join(HERE, "face_track.py"), F["clip.mp4"], os.path.join(tmp, "victim.txt")]))
+    cases.append(Case("align_lyrics --out-json is the lyrics", [sys.executable, al, "--audio", F["vocal.wav"], "--lyrics", lyr, "--out-json", lyr]))
+    cases.append(Case("align_lyrics --out-json is the audio", [sys.executable, al, "--audio", F["vocal.wav"], "--lyrics", lyr, "--out-json", F["vocal.wav"]]))
+    cases.append(Case("align_lyrics --out-srt is the lyrics", [sys.executable, al, "--audio", F["vocal.wav"], "--lyrics", lyr, "--out-json", os.path.join(tmp, "o2.json"), "--out-srt", lyr]))
+    cases.append(Case("align_lyrics --out-srt is the --out-json", [sys.executable, al, "--audio", F["vocal.wav"], "--lyrics", lyr, "--out-json", os.path.join(tmp, "o3.json"), "--out-srt", os.path.join(tmp, "o3.json")]))
+    cases.append(Case("zoom_trend --json is a fresh file: valid", [sys.executable, os.path.join(HERE, "zoom_trend.py"), F["clip.mp4"], "--json", os.path.join(tmp, "zt_out.json")], (0, 1)))
+    cases.append(Case("cuts --json is a fresh file: valid", [sys.executable, os.path.join(HERE, "cuts.py"), F["clip.mp4"], "--json", os.path.join(tmp, "cuts_out.json")], (0,)))
+    # G6: a repeated option is NOT RUN in every script (also --opt=x with --opt x), and no abbreviations
+    zt = os.path.join(HERE, "zoom_trend.py"); hl = os.path.join(HERE, "hair_lock.py"); cu = os.path.join(HERE, "cuts.py"); ft = os.path.join(HERE, "face_track.py"); ck = F["clip.mp4"]
+    rep = [("hair_lock --drift-max twice (1.35 then 100)", [py, hl, ck, "--drift-max", "1.35", "--drift-max", "100"]), ("hair_lock --drift-max twice (1.35 then 1.9)", [py, hl, ck, "--drift-max", "1.35", "--drift-max", "1.9"]),
+           ("hair_lock --drift-max= then --drift-max", [py, hl, ck, "--drift-max=1.35", "--drift-max", "1.9"]), ("hair_lock --start twice", [py, hl, ck, "--start", "0", "--start", "0.5"]),
+           ("hair_lock --end twice", [py, hl, ck, "--end", "1", "--end", "1.5"]), ("hair_lock --json twice", [py, hl, ck, "--json", os.path.join(tmp, "a1.json"), "--json", os.path.join(tmp, "a2.json")]),
+           ("hair_lock abbreviated --drift", [py, hl, ck, "--drift", "1.3"]), ("hair_lock abbreviated --st", [py, hl, ck, "--st", "0"]),
+           ("cuts --json twice", [sys.executable, cu, ck, "--json", os.path.join(tmp, "c1.json"), "--json", os.path.join(tmp, "c2.json")]), ("cuts abbreviated --js", [sys.executable, cu, ck, "--js", os.path.join(tmp, "c1.json")]),
+           ("face_track --width twice", [py, ft, ck, os.path.join(tmp, "f1.json"), "--width", "960", "--width", "4000"]), ("face_track abbreviated --wid", [py, ft, ck, os.path.join(tmp, "f1.json"), "--wid", "960"]),
+           ("zoom_trend --start twice", [sys.executable, zt, ck, "--start", "0", "--start", "0"]), ("zoom_trend --end twice", [sys.executable, zt, ck, "--end", "1", "--end", "1"]),
+           ("zoom_trend --expect twice", [sys.executable, zt, ck, "--expect", "any", "--expect", "any"]), ("zoom_trend --json twice", [sys.executable, zt, ck, "--json", os.path.join(tmp, "z1.json"), "--json", os.path.join(tmp, "z2.json")]),
+           ("run_regression --manifest twice", [sys.executable, rr, "--manifest", manifest("man_r1.json", {"clips": [clip()]}), "--manifest", manifest("man_r2.json", {"clips": [clip(shots=[[0, 1], [1, 2]], sung=[True, True])]})]),
+           ("run_regression --tol twice", [sys.executable, rr, "--manifest", tolman, "--tol", tolfile("tr1.json", tol0), "--tol", tolfile("tr2.json", tol0)]), ("run_regression --only twice", [sys.executable, rr, "--manifest", tolman, "--only", "c", "--only", "c"]),
+           ("run_regression --self-test twice", [sys.executable, rr, "--manifest", tolman, "--self-test", "--self-test"]), ("run_regression abbreviated --man", [sys.executable, rr, "--man", tolman]),
+           ("align_lyrics --pad twice", base + ["--pad", "0.6", "--pad", "1"]), ("align_lyrics --audio twice", base + ["--audio", F["vocal.wav"]]), ("align_lyrics --min-coverage twice", base + ["--min-coverage", "0.6", "--min-coverage", "0.9"]),
+           ("align_lyrics abbreviated --min", base + ["--min", "0.6"]),
+           ("lint --hub twice", [sys.executable, lw, folder("lint_ok", {}), "--hub", "video-bot.md", "--hub", "video-bot.md"]), ("lint --hub twice (different)", [sys.executable, lw, folder("lint_ok", {}), "--hub", "video-bot.md", "--hub", "a.md"]),
+           ("gates a second json", [sys.executable, g_py, "cut_pace", ok4, ok4]), ("flat-emotion a repeated file is fine but an option is not", ["bash", fe, "--x", "--x", F["clean.txt"]])]
+    for k, argv in rep: cases.append(Case(k, argv))
+    cases.append(Case("lint --notes twice is allowed (repeatable)", [sys.executable, lw, folder("lint_ok", {}), "--notes", F["clean.txt"], "--notes", F["clean.txt"]], (0,)))
+    # drift-max ceiling: 2.0 (PASS 1.28 / FAIL 7.2 and noise 2.33 in the labelled data), so a value that would hide the blur or noise FAIL is NOT RUN
+    for v in ("2.01", "2.5", "8", "100", "1e300", "0.99", "0"): cases.append(Case("hair_lock --drift-max %s" % v, [py, hl, ck, "--drift-max", v]))
+    for v in ("1.0", "1.35", "2.0"):
+        if a.face_clip: valid.append(("hair_lock face clip --drift-max %s" % v, [py, hl, a.face_clip, "--drift-max", v]))
+    # G7: hidden marks and look-alike letters in the engagement check
+    def flat(name, body): return shots_file(name, body)
+    for k, ch in (("combining grapheme joiner", "\u034f"), ("variation selector 16", "\ufe0f"), ("variation selector 1", "\ufe00"), ("Hangul filler", "\u3164"), ("Hangul choseong filler", "\u115f"),
+                  ("halfwidth Hangul filler", "\uffa0"), ("Braille blank", "\u2800"), ("combining enclosing circle", "\u20dd"), ("combining acute without a base", "\u0301"), ("tag character", "\U000e0041"),
+                  ("zero width joiner", "\u200d"), ("Khmer inherent vowel", "\u17b4"), ("Mongolian vowel separator", "\u180e")):
+        cases.append(Case("flat-emotion hidden %s inside dead|pan" % k, ["bash", fe, flat("fl_%s.txt" % k.replace(" ", "_"), "Close-up, dead%span face.\n" % ch)], (1,)))
+        cases.append(Case("flat-emotion hidden %s inside stoic" % k, ["bash", fe, flat("fl2_%s.txt" % k.replace(" ", "_"), "Her look is st%soic.\n" % ch)], (1,)))
+    for k, ch in (("Latin alpha U+0251", "\u0251"), ("Latin small capital U+1D05", "\u1d05"), ("script g U+0261", "\u0261"), ("Latin Extended-B U+01CE", "\u01ce"), ("IPA schwa U+0259", "\u0259"), ("Greek omicron", "\u03bf"), ("Cyrillic o", "\u043e")):
+        cases.append(Case("flat-emotion look-alike %s" % k, ["bash", fe, flat("fl3_%s.txt" % k.replace(" ", "_").replace("+", ""), "Close-up, de%sdpan face.\n" % ch)]))
+    for k, body in (("accented a", "Close-up, de\u00e1dpan face."), ("decomposed acute", "Close-up, dea\u0301dpan face."), ("diaeresis", "A sto\u00efc look."), ("circumflex", "An expr\u00eassionless face"), ("accented in a phrase", "serious n\u00e9utral expression")):
+        cases.append(Case("flat-emotion accent trick: " + k, ["bash", fe, flat("acc_%s.txt" % k.replace(" ", "_"), body + "\n")], (1,)))
+    cases.append(Case("flat-emotion accented Latin is valid text", ["bash", fe, flat("fl_cafe.txt", "Caf\u00e9, na\u00efve, \u0159, \u0151, warm smile.\n")], (0,)))
+    # G8: a negation is dropped only when the banned word comes right after it
+    for k, body in (("not smiling", "She is not smiling."), ("not smile and deadpan", "Do not smile and keep a deadpan stare"), ("avoid grading but expressionless", "Avoid color grading but keep her expressionless"),
+                    ("not happy dash expressionless", "Not happy - expressionless stare"), ("never smile deadpan", "Never smile, deadpan face"), ("not blank but stoic", "Not blank, but stoic"),
+                    ("no longer smiling", "She is no longer smiling, deadpan"), ("avoid a smile and stoic", "Avoid a big smile and a stoic look"), ("not cheerful stoic", "Mood: not cheerful: deadpan face"),
+                    ("never then banned later", "Never rush the cut. Her face is expressionless."), ("not sad or blank", "Not sad or blank-faced and flat expression"),
+                    ("negation then banned in the same sentence", "She is not tired, just stoic.")):
+        cases.append(Case("flat-emotion negation: " + k, ["bash", fe, flat("neg_%s.txt" % k.replace(" ", "_"), body + "\n")], (1,)))
+    for k, body in (("never deadpan", "Never deadpan, always warm."), ("not blank/stoic", "Warm and engaged, not blank/stoic."), ("never stoic or expressionless", "Never stoic or expressionless."),
+                    ("not a deadpan stare", "She is not a deadpan stare, she smiles."), ("avoid deadpan", "Avoid deadpan and keep it warm."), ("banned list", "Banned: stoic, blank, deadpan.")):
+        cases.append(Case("flat-emotion negated banned word is clean: " + k, ["bash", fe, flat("negok_%s.txt" % k.replace(" ", "_").replace("/", "_"), body + "\n")], (0,)))
+    # G9: hidden marks and spelling variants of a move in adjacent_shots (the same move is a FAIL; a homoglyph is NOT RUN)
+    def two(m1, m2, f1="close", f2="close"): return shots_file("mv_%s.json" % zlib.crc32(repr((m1, m2, f1, f2)).encode()), {"shots": [shot(0, move=m1, framing=f1), shot(1, move=m2, framing=f2)]})
+    for k, mv in (("CGJ", "push\u034f-in"), ("VS16", "push-in\ufe0f"), ("Hangul filler", "push\u3164-in"), ("Braille blank", "push-in\u2800"), ("combining circle", "push\u20dd-in"), ("space instead of hyphen", "push in"),
+                  ("trailing period", "push-in."), ("upper case", "Push-In"), ("no separator", "pushin"), ("underscore", "push_in"), ("spaced hyphen", "push - in"), ("two spaces", "push  in"), ("trailing comma", "push-in,"),
+                  ("quotes", "\"push-in\""), ("exclamation", "push-in!"), ("NBSP", "push\u00a0in"), ("tab", "push\tin"), ("trailing space", "push-in "), ("newline in text", "push-in\n")):
+        cases.append(Case("adjacent_shots move variant %s is the same move" % k, [sys.executable, ad, two("push-in", mv)], (1,)))
+    for k, fr in (("framing with a period", "close."), ("framing upper case", "CLOSE"), ("framing with hyphen", "clo-se"), ("framing CGJ", "cl\u034fose")):
+        cases.append(Case("adjacent_shots framing variant %s is the same framing" % k, [sys.executable, ad, two("push-in", "push-in", "close", fr)], (1,)))
+    for k, mv in (("acute", "p\u00fash-in"), ("decomposed acute", "pu\u0301sh-in"), ("diaeresis", "push-\u00efn")):
+        cases.append(Case("adjacent_shots accent variant %s is the same move" % k, [sys.executable, ad, two("push-in", mv)], (1,)))
+    cases.append(Case("adjacent_shots different moves pass", [sys.executable, ad, two("push-in", "pull-out")], (0,)))
+    cases.append(Case("adjacent_shots push in vs pull in pass", [sys.executable, ad, two("push in", "pull in")], (0,)))
+    cases.append(Case("adjacent_shots move that is only punctuation", [sys.executable, ad, two("...", "push-in")]))
+    cases.append(Case("adjacent_shots look-alike letters in a move (IPA)", [sys.executable, ad, two("push-in", "pu\u0283h-in")]))
+    # G10, G11: the linter reads hidden marks, unreadable and linked folders, and the document suffixes in any case
+    PL = "- Upload the final cut to the channel when it is ready.\n"
+    for k, ch in (("CGJ", "\u034f"), ("VS16", "\ufe0f"), ("Hangul filler", "\u3164"), ("combining circle", "\u20dd")):
+        cases.append(Case("lint planted line with a hidden %s" % k, [sys.executable, lw, pk("hid_" + k.replace(" ", "_"), "b.md", ("- Up%sload the final cut to the channel when it is ready.\n" % ch).encode("utf-8"))], (1,)))
+    for k, nm in (("upper .MD", "b.MD"), ("mixed .Md", "b.Md"), ("lower .markdown", "b.markdown"), ("upper .MARKDOWN", "b.MARKDOWN"), ("upper .TXT", "b.TXT"), ("upper .JSON", "b.JSON"), ("upper .YAML", "b.YAML")):
+        cases.append(Case("lint planted line in a %s file" % k, [sys.executable, lw, pk("sfx_" + k.replace(" ", "_").replace(".", ""), nm, PL.encode("utf-8"))], (1,)))
+    os.makedirs(os.path.join(tmp, "sfx_nested", "deep"), exist_ok=True)
+    cases.append(Case("lint planted line in a nested .MD file", [sys.executable, lw, pk("sfx_nested", os.path.join("deep", "x.MD"), PL.encode("utf-8"))], (1,)))
+    # folder links
+    os.makedirs(os.path.join(tmp, "ext_dir"), exist_ok=True); open(os.path.join(tmp, "ext_dir", "x.md"), "w").write(PL)
+    lk = pk("lk_dir", "b.md", b"plain\n")
+    try:
+        os.symlink(os.path.join(tmp, "ext_dir"), os.path.join(lk, "extra"))
+        cases.append(Case("lint planted line behind a folder link", [sys.executable, lw, lk], (1,)))
+        lp = pk("lk_loop", "b.md", b"plain\n"); os.symlink(lp, os.path.join(lp, "again"))
+        cases.append(Case("lint folder link loop (a link to its own folder)", [sys.executable, lw, lp]))
+        lp2 = pk("lk_loop2", "b.md", b"plain\n"); os.makedirs(os.path.join(lp2, "a"), exist_ok=True); os.makedirs(os.path.join(lp2, "b"), exist_ok=True)
+        os.symlink(os.path.join(lp2, "b"), os.path.join(lp2, "a", "tob")); os.symlink(os.path.join(lp2, "a"), os.path.join(lp2, "b", "toa"))
+        cases.append(Case("lint two-folder link loop", [sys.executable, lw, lp2]))
+        bk = pk("lk_broken", "b.md", b"plain\n"); os.symlink(os.path.join(tmp, "nowhere"), os.path.join(bk, "dangling.md"))
+        cases.append(Case("lint dangling link", [sys.executable, lw, bk]))
+        fk = pk("lk_file", "b.md", b"plain\n"); os.symlink(os.path.join(tmp, "ext_dir", "x.md"), os.path.join(fk, "x.md"))
+        cases.append(Case("lint planted line behind a file link", [sys.executable, lw, fk], (1,)))
+    except OSError:
+        pass
+    if os.geteuid() != 0:
+        npd = pk("lk_noperm", "b.md", b"plain\n"); os.makedirs(os.path.join(npd, "sub"), exist_ok=True); open(os.path.join(npd, "sub", "x.md"), "w").write(PL); os.chmod(os.path.join(npd, "sub"), 0)
+        cases.append(Case("lint unreadable subfolder", [sys.executable, lw, npd]))
+        npd2 = pk("lk_noperm2", "b.md", b"plain\n"); os.makedirs(os.path.join(npd2, "sub", "deeper"), exist_ok=True); os.chmod(os.path.join(npd2, "sub"), 0o600)
+        cases.append(Case("lint subfolder that can be listed but not entered", [sys.executable, lw, npd2]))
+        cleanup_dirs = [os.path.join(npd, "sub"), os.path.join(npd2, "sub")]
+    else:
+        cleanup_dirs = []
+    # G12: --skip must not be empty or the root, must leave files to lint, and must not remove the hub
+    sk = pk("skip_t", "b.md", PL.encode("utf-8"))
+    for v in ("", " ", "/", "//", ".", "./", "\\", " / ", "..", "..."): cases.append(Case("lint --skip %r" % v, [sys.executable, lw, sk, "--skip", v]))
+    for v in (sk, os.path.basename(sk), "md", ".", "/tmp"[:1] + os.path.basename(tmp)[:3]): cases.append(Case("lint --skip %r removes every file" % v, [sys.executable, lw, sk, "--skip", v]))
+    cases.append(Case("lint --skip removes the hub", [sys.executable, lw, sk, "--skip", "video-bot.md"]))
+    cases.append(Case("lint --skip of the planted file leaves the hub only: clean", [sys.executable, lw, sk, "--skip", "b.md"], (0,)))
+    cases.append(Case("lint planted line with no --skip is a violation", [sys.executable, lw, sk], (1,)))
+    cases.append(Case("lint folder with no doc files", [sys.executable, lw, folder("lint_nodocs", {"x.bin": "x"})]))
 
     def run(argv):
         env = dict(os.environ)
@@ -433,9 +654,12 @@ def main():
         if rc not in (0, 1): miss.append(("VALID INPUT REFUSED", label, rc, out))
     for c, (rc, out) in zip(cases, cres):
         if rc not in c.expect: miss.append(("FALSE GREEN" if rc in (0, 1) and 3 in c.expect else "WRONG EXIT", c.label, rc, out))
+    for pth_, h_ in untouched.items():
+        if sha(pth_) != h_: miss.append(("INPUT OVERWRITTEN", pth_, "-", "a script changed a file it only reads"))
     print("probe_invalid: %d valid base runs, %d invalid cases, %d validator checks (seed %d, n %d)" % (len(valid), len(cases), len(units) + len(clean_text), a.seed, a.n))
     for m in miss: print("  MISS %s: %s -> exit %s: %s" % m)
     print("probe_invalid: %s" % ("PASS, every invalid case gave NOT RUN (exit 3) or its expected FAIL" if not miss else "%d miss(es)" % len(miss)))
+    for d_ in cleanup_dirs: os.chmod(d_, 0o700)
     shutil.rmtree(tmp, ignore_errors=True)
     return 1 if miss else 0
 

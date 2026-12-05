@@ -55,7 +55,9 @@ def srt_time(t):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa"))
+    import validate as V_
+    ap = V_.strict_parser()
     ap.add_argument("--audio", required=True)
     ap.add_argument("--lyrics", required=True)
     ap.add_argument("--out-json", required=True)
@@ -66,10 +68,10 @@ def main():
     ap.add_argument("--pad", type=float, default=0.6, help="seconds added each side of a line window")
     ap.add_argument("--keep-adlibs", action="store_true")
     ap.add_argument("--min-coverage", type=float, default=0.6)
-    a = ap.parse_args()
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa"))
-    import validate as V_
+    a = V_.parse_strict(ap)
     try:
+        V_.safe_output(a.out_json, [a.audio, a.lyrics, a.out_srt], ("summary", "lines"))
+        if a.out_srt: V_.safe_output(a.out_srt, [a.audio, a.lyrics, a.out_json], "srt")
         V_.in_range(a.pad, 0, 30, "--pad")
         V_.in_range(a.min_coverage, 0.01, 1, "--min-coverage")
     except V_.InvalidInput as e:

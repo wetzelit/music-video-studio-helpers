@@ -162,6 +162,8 @@ def main(argv):
         print(__doc__); return 3
     path, start, end, expect, out = parse_args(argv)
     V_.is_choice(expect, ("push-in", "pull-out", "any"), "--expect")
+    if out:
+        V_.safe_output(out, [path], ("verdict", "path"))
     cap = cv2.VideoCapture(path)
     dur = (cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 24.0)) if cap.isOpened() else None
     if dur:

@@ -28,11 +28,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import validate as V_
 MAX_T = V_.MAX_T
-def _no_const(c): raise V_.InvalidInput(f'JSON constant {c} is not a number')
-def load_json(path):
-    """strict UTF-8 JSON; NaN and Infinity literals are refused."""
-    return json.loads(V_.read_text(path, normalize=False), parse_constant=_no_const)
-TOL = load_json(os.path.join(HERE, 'tolerances.json'))
+load_json = V_.load_json      # the one strict loader: UTF-8, no duplicate keys, no NaN/Infinity, top-level type checked
+try:
+    TOL = V_.check_tolerances(load_json(os.path.join(HERE, 'tolerances.json')), 'tolerances.json')
+except V_.InvalidInput as _e:
+    print(json.dumps({"verdict": "NOT RUN", "reason": str(_e)})); sys.exit(3)
 
 # ---------- audio helpers ----------
 def load_audio(path, sr=16000, ss=None, t=None, af=None):
@@ -70,7 +70,7 @@ def vocal_activity(vocal_wav, floor_db, hop=0.02):
 # ---------- face helpers ----------
 def mar_series(face_json):
     d = load_json(face_json)
-    if not isinstance(d, dict) or 'fps' not in d or 'frames' not in d: raise V_.InvalidInput(f'{face_json}: needs fps and frames')
+    if 'fps' not in d or 'frames' not in d: raise V_.InvalidInput(f'{face_json}: needs fps and frames')
     fps = V_.in_range(d['fps'], 1, 1000, 'fps')
     if not isinstance(d['frames'], list) or not d['frames'] or not all(isinstance(f, dict) and isinstance(f.get('ok'), bool) for f in d['frames']):
         raise V_.InvalidInput(f'{face_json}: frames must be a non-empty list of face records with a true/false ok')
@@ -104,6 +104,7 @@ def mouth_to_vocal(face_json, vocal_wav, words, floor_db):
     e, act = vocal_activity(vocal_wav, floor_db)
     hop = 0.02
     V_.covers(len(mar) / fps, len(act) * hop, f'face_json {face_json} (face track vs vocal length)')
+    for i, w_ in enumerate(words): V_.span(w_['start'], w_['end'], len(act) * hop, f'words[{i}]')
     wspans = [(w['start'], w['end']) for w in words]
     def has_word(a, b): return any(s < b and t > a for s, t in wspans)
     silent = [(i * hop, j * hop) for v, i, j in runs(act) if not v and (j - i) * hop >= T['silent_span_min_s'] and not has_word(i * hop + 0.05, j * hop - 0.05)]
@@ -154,6 +155,7 @@ def lipsync_quality(face_json, words):
     T = TOL['lipsync_quality']
     V_.words(words)
     fps, mar = mar_series(face_json)
+    for i, w_ in enumerate(words): V_.span(w_['start'], w_['end'], len(mar) / fps, f'words[{i}] (vs the face track)')
     late = [w for w in words if w['start'] * fps >= len(mar) - 4]
     if late: raise V_.InvalidInput(f"face track ends at {len(mar) / fps:.2f} s, before the word '{late[0]['word']}' at {late[0]['start']} s")
     ons = V_.dedupe_onsets(words)
@@ -314,6 +316,8 @@ def shot_light(clip, shots):
     if not T:
         raise TypeError('no frame light data in %s' % clip)
     T, Y, U, V = map(np.array, (T, Y, U, V))
+    if shots[0][0] > 0.25 or shots[-1][1] < T.max() - 0.25:
+        raise V_.InvalidInput(f'shots {shots[0][0]}-{shots[-1][1]} s must cover the whole {T.max():.2f} s clip (a partial list can stop before a jump)')
     res = []
     for a, b in shots:
         if a < 0 or b > T.max() + 0.25: raise V_.InvalidInput(f'shot {a}-{b} s is outside the {T.max():.2f} s clip')
@@ -325,7 +329,7 @@ def shot_light(clip, shots):
 
 def light_continuity(clip, shots, scenes, exempt=(), luma=None, warm=None):
     T = TOL['light']; luma = T['luma_jump'] if luma is None else luma; warm = T['warm_cool_jump'] if warm is None else warm
-    shots = V_.pairs(shots, 'shots', minimum=2)
+    shots = V_.pairs(shots, 'shots', tile=True, minimum=2)      # cuts are between neighbouring shots, so the shots tile
     if not isinstance(scenes, list) or len(scenes) != len(shots): raise V_.InvalidInput('need one scene label per shot')
     if not isinstance(exempt, (list, tuple)): raise V_.InvalidInput('exempt must be a list of cut indexes')
     for i in exempt: V_.whole(i, 1, len(shots) - 1, 'exempt item')
@@ -350,12 +354,11 @@ if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] in ('-h', '--help'):
         print(__doc__); print('gates:', ', '.join(GATES)); sys.exit(0)
     if len(sys.argv) < 3 or sys.argv[1] not in GATES:
-        print(__doc__); print('gates:', ', '.join(GATES)); sys.exit(2)
+        print(__doc__); print('gates:', ', '.join(GATES)); sys.exit(3)
     raw = sys.argv[2]
     try:
         V_.no_extra_args(sys.argv[3:])
-        kw = load_json(raw[1:]) if raw.startswith('@') else json.loads(raw, parse_constant=_no_const)
-        if not isinstance(kw, dict): raise V_.InvalidInput('the gate input must be a JSON object')
+        kw = load_json(raw[1:]) if raw.startswith('@') else V_.loads_json(raw, 'the gate input')
         for k in ('shots', 'sections', 'declared_hits'):
             if k in kw: kw[k] = [tuple(x) if isinstance(x, list) else x for x in kw[k]]
         r = GATES[sys.argv[1]](**kw)

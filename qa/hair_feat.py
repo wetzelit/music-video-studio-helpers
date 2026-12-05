@@ -29,16 +29,12 @@ MODEL = os.environ.get('FACE_LANDMARKER_TASK', os.path.join(os.path.dirname(os.p
 MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 
 def _highlight_hsv():
-    import json as _json
     here = os.path.dirname(os.path.abspath(__file__))
-    h = _json.load(open(os.path.join(here, "tolerances.json"))).get("hair_lock", {}).get("highlight_hsv", {})
     import sys as _s
     _s.path.insert(0, here)
     import validate as V_
-    vals = [V_.in_range(h.get(k, d), 0, hi, "highlight_hsv " + k) for k, d, hi in (("h_min", 8, 179), ("h_max", 32, 179), ("s_min", 50, 255), ("v_min", 100, 255))]
-    if vals[0] > vals[1]:
-        raise V_.InvalidInput("highlight_hsv: h_min must not exceed h_max")
-    return tuple(int(v) for v in vals)
+    h = V_.check_tolerances(V_.load_json(os.path.join(here, "tolerances.json")), "tolerances.json")["hair_lock"]["highlight_hsv"]
+    return tuple(int(h[k]) for k in ("h_min", "h_max", "s_min", "v_min"))
 
 _lm = None
 def landmarker():

@@ -18,8 +18,9 @@ Limit: it measures a band around the head (sides and top), not a braid or ponyta
 objects behind the head can move the reading. A FAIL on footage where the hair looks the same by eye is a
 human-override case: log it as "script FAIL, human override", never as a PASS.
 Needs MediaPipe's face_landmarker.task (see README.md); without it the check is NOT RUN (exit 3).
-Usage: hair_lock.py clip.mp4 [--start s --end s] [--json out.json]
-Exit: 0 PASS/SKIP, 1 FAIL, 2 error, 3 NOT RUN (model file missing)."""
+Usage: hair_lock.py clip.mp4 [--start s --end s] [--drift-max 1.35] [--json out.json]
+  --drift-max must be 1.0 to 2.0 (README: the ceiling sits below the weakest documented FAIL); a repeated option is NOT RUN.
+Exit: 0 PASS/SKIP, 1 FAIL, 3 NOT RUN (model file missing, invalid input or a usage error)."""
 
 import sys as _sys_help
 if __name__ == "__main__" and any(a in ("-h", "--help") for a in _sys_help.argv[1:]):
@@ -64,9 +65,9 @@ def run(path, start=None, end=None, n=9, drift_max=1.35, min_frames=5, min_face_
 
 if __name__ == '__main__':
     try:
-        ap = argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('--json'); ap.add_argument('--start', type=float); ap.add_argument('--end', type=float)
+        ap = V_.strict_parser(); ap.add_argument('clip'); ap.add_argument('--json'); ap.add_argument('--start', type=float); ap.add_argument('--end', type=float)
         ap.add_argument('--drift-max', type=float, default=1.35)
-        a = ap.parse_args()
+        a = V_.parse_strict(ap)
         from hair_feat import MODEL, MODEL_URL
         if not os.path.exists(MODEL):
             print(json.dumps(dict(verdict='NOT RUN', reason=f'face_landmarker.task not found at {MODEL}; download it from {MODEL_URL} or set FACE_LANDMARKER_TASK')))
@@ -78,7 +79,8 @@ if __name__ == '__main__':
         if not os.path.isfile(a.clip) or _n <= 0:
             print(json.dumps(dict(verdict='NOT RUN', reason=f'cannot read video {a.clip}'))); sys.exit(3)
         _dur = _n / _fps
-        V_.in_range(a.drift_max, 1.0, 100, '--drift-max')
+        V_.in_range(a.drift_max, V_.DRIFT_MAX_RANGE[0], V_.DRIFT_MAX_RANGE[1], '--drift-max')
+        if a.json: V_.safe_output(a.json, [a.clip], ('verdict', 'clip'))
         _s, _e = V_.span(a.start, a.end, _dur, 'span', min_len=5 / _fps, open_ended=True)
         if a.end is None and (_dur - _s) * _fps < 5:
             raise V_.InvalidInput(f'span {_s}-{_dur:.2f} s is shorter than 5 frames')

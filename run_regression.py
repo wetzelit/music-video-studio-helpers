@@ -8,13 +8,18 @@ This repository does not ship a regression set. Point --manifest at your own
 manifest.json (a "clips" list). Each clip is a dict with at least:
   id, kind ("failure" or "control"), target_gate, why, video, and the fields
   that gate needs (for example vocals, words, shots, inst, sections).
+Every file a clip names (video, vocals, inst, ref_inst, ref_vocals, face_json) is a path relative to the manifest's folder: it must exist,
+must stay inside that folder (no .. part, no absolute path, no link out of it), and video must pass ffprobe as a video. A face_json you name
+is read, never written. Without one, the face track is made in a temporary folder and thrown away; no input file is ever overwritten.
+The manifest, the tolerances file and every JSON input are read strictly (no duplicate keys, no NaN or Infinity, the right top-level type);
+a --tol file is held to the same ranges as qa/tolerances.json.
 
 Usage:
   python3 run_regression.py --manifest path/to/manifest.json [--only ID] [--tol qa/tolerances.json]
                             [--qc-script path/to/optional_qc.sh]
-Exit 0 if every expectation is met, 1 if at least one miss, 3 (NOT RUN) if the runner cannot start, the manifest is invalid, or any gate could not run.
+Exit 0 if every expectation is met, 1 if at least one miss, 3 (NOT RUN) if the runner cannot start, the manifest or a usage error is invalid, or any gate could not run.
 """
-import argparse, json, os, sys, subprocess
+import json, os, sys, subprocess, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 QA = os.path.join(HERE, "qa")
@@ -27,7 +32,8 @@ def not_run(reason):
 
 
 def main():
-    ap = argparse.ArgumentParser(
+    import validate as V_
+    ap = V_.strict_parser(
         description="Run Music Video Studio QA gates against a user-supplied regression manifest."
     )
     ap.add_argument("--manifest", required=True, help="path to a manifest.json with a clips list")
@@ -35,10 +41,7 @@ def main():
     ap.add_argument("--tol", help="tolerances.json (default: qa/tolerances.json)")
     ap.add_argument("--qc-script", help="optional extra QC script; each clip's video is passed as argv[1]")
     ap.add_argument("--self-test", action="store_true", help="run zoom_trend.py and adjacent_shots.py --self-test first")
-    a = ap.parse_args()
-
-    if a.tol:
-        os.environ["MVS_TOLERANCES"] = os.path.abspath(a.tol)
+    a = V_.parse_strict(ap)
 
     try:
         import gates
@@ -46,11 +49,12 @@ def main():
         return not_run("cannot import qa scripts: %s. Install with: python3 -m pip install -r requirements.txt (from the root of this helpers repo)" % e)
 
     if a.tol:
-        import gates as gates_mod
         try:
-            gates_mod.TOL = gates_mod.load_json(a.tol)
+            gates.TOL = V_.check_tolerances(gates.load_json(a.tol), a.tol)
         except Exception as e:
-            return not_run("cannot read tolerances file %s: %s" % (a.tol, e))
+            return not_run("cannot use tolerances file %s: %s" % (a.tol, e))
+    if a.qc_script and not os.path.isfile(a.qc_script):
+        return not_run("--qc-script is not a file: %s" % a.qc_script)
 
     self_ok = True
     extra_lines = []
@@ -72,22 +76,26 @@ def main():
         man = gates.load_json(a.manifest)
     except Exception as e:
         return not_run("cannot read manifest: %s" % e)
-    clips = man.get("clips") if isinstance(man, dict) else None
+    clips = man.get("clips")
     if not isinstance(clips, list) or not clips:
         return not_run("manifest must be an object with a non-empty clips list")
-    import validate as V_
+    base = os.path.dirname(os.path.abspath(a.manifest))
+    inputs = [os.path.abspath(a.manifest)] + ([os.path.abspath(a.tol)] if a.tol else [])
     try:
         for c in clips:
             if not isinstance(c, dict):
                 raise V_.InvalidInput("each clip must be an object")
-            for k in ("id", "kind", "target_gate", "why", "gates"):
+            for k in ("id", "kind", "target_gate", "why", "gates", "video"):
                 if k not in c:
                     raise V_.InvalidInput("clip %r is missing %s" % (c.get("id"), k))
             V_.is_choice(c["kind"], ("failure", "control"), "kind")
             if not isinstance(c["gates"], list) or not c["gates"] or c["target_gate"] not in c["gates"]:
                 raise V_.InvalidInput("clip %r: gates must be a list that includes its target_gate" % c["id"])
-            if not isinstance(c.get("video", ""), str) or ("video" in c and not os.path.isfile(c["video"])):
-                raise V_.InvalidInput("clip %r: video is not a file" % c["id"])
+            for k in ("video", "vocals", "inst", "ref_inst", "ref_vocals", "face_json"):
+                if k in c:
+                    c[k] = V_.inside_folder(base, c[k], "clip %r %s" % (c["id"], k))
+                    inputs.append(c[k])
+            V_.is_video(c["video"], "clip %r video" % c["id"])
             if "floor_db" in c:
                 V_.in_range(c["floor_db"], -90, -10, "floor_db")
             if "bpm" in c:
@@ -95,12 +103,20 @@ def main():
     except V_.InvalidInput as e:
         return not_run(str(e))
 
+    tmp = tempfile.TemporaryDirectory(prefix="mvs-face-")
+    made = {}
+
     def face_json(clip):
-        from face_track import track      # needs mediapipe; imported only by a clip that uses a face gate
-        out = clip.get("face_json") or clip["video"].replace(".mp4", "_face.json")
-        if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(clip["video"]):
-            json.dump(track(clip["video"]), open(out, "w"))
-        return out
+        """a named face_json is read as it is; otherwise the track is made in the temporary folder, once per clip, never next to an input."""
+        if "face_json" in clip:
+            return clip["face_json"]
+        if id(clip) not in made:
+            from face_track import track      # needs mediapipe; imported only by a clip that uses a face gate
+            out = V_.safe_output(os.path.join(tmp.name, "face_%d.json" % len(made)), inputs, ("fps", "frames"))
+            with open(out, "w") as fh:
+                json.dump(track(clip["video"]), fh)
+            made[id(clip)] = out
+        return made[id(clip)]
 
     def sung_flags(clip):
         if "sung" in clip:
@@ -148,7 +164,10 @@ def main():
     if not selected:
         return not_run("no clips selected")
 
-    out = [run_clip(c) for c in selected]
+    try:
+        out = [run_clip(c) for c in selected]
+    finally:
+        tmp.cleanup()
     lines = [
         "| Clip | Kind | Target gate | Expected | Got | Met | Other gates | Reason (target) |",
         "|---|---|---|---|---|---|---|---|",
