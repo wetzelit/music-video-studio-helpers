@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+.DS_Store
+qa/models/*.task
+qa/models/*.tflite
+*.mp4
+*.wav
+*.json.bak
+results/
+.pytest_cache/

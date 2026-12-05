@@ -1,0 +1,156 @@
+# vendors.example.yaml: copy to vendors.yaml in the owner's chosen save location (not this repo) and fill in one profile.
+# Keep a memory note of that path as vendors_yaml_path. The setup skill does this.
+# Skills never name a vendor. They call a capability (see capabilities.md), and this file
+# says who fills it. To switch vendors, change one capability's block. Nothing else changes.
+#
+# MCP = Model Context Protocol, the way the bot connects to a vendor's tools.
+# method:
+#   (any capability can carry `pending_connect: true`: the owner named the vendor but the connector is not connected yet; treated as `vendor: none` until it is)
+#   mcp     -> a connected MCP tool: `namespace` + `tool` (+ fixed `args`)
+#   browser -> numbered steps the bot does in the owner's signed-in browser (owner signs in)
+#   manual  -> the bot prepares copy-paste blocks; the OWNER does the step and drops the file back
+#   local   -> a command on the machine the bot runs on (free)
+#   none    -> capability refused (the bot says so and offers setup)
+#
+# unit_cost: number + unit (+ currency: credits|USD). Every price needs `source` and `checked_on`;
+#            re-check anything older than 30 days before asking for a spend yes.
+# supports:  what the chosen MODEL can do (checked per model, not per platform).
+
+schema_version: 0.1
+active_profile: owner          # example | owner
+
+profiles:
+
+  # ------------------------------------------------------------------
+  # Example profile: shows the shape of a filled profile. Placeholders in <angle brackets>.
+  # Not a recommendation of any vendor; prices are illustrative and must be re-checked.
+  # ------------------------------------------------------------------
+  example:
+    spend_caps: [{unit: credits, amount: 0, note: "default 0; any paid unit needs a yes on the shown total (hub § Spend)"}]
+    test_clip_first: true
+    approval_before_publish: true
+    allowed_vendors: [<song-vendor>, <video-vendor>, local]
+    allowed_exceptions:
+      - {vendor: <video-vendor>, models: [<model-family>-*], condition: "only with the owner's own assets; no real faces, named characters or celebrity voices"}
+    never:
+      - "any model the owner has not allowed (checked per model, not per platform)"
+      - "new vendor, sign-up or paid plan without a short reason to the owner first"
+    house_look: probe_each_job
+    filing: {durable_storage: "<owner's storage, e.g. a cloud folder>", project_log: "<notes page or file>"}
+    capabilities:
+      generate_still:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <image-tool>
+        model: <image-model>
+        args: {ratio: "9:16"}
+        unit_cost: {value: unknown, unit: image, currency: credits, source: "<vendor price page or tool schema>", checked_on: YYYY-MM-DD}
+      image_to_video:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <video-tool>                       # image-to-video = pass a start frame
+        model: <volume-model>
+        face_lock_models: [<face-lock-model>]
+        args: {ratio: "9:16", duration: 5}
+        supports: {end_frame: false, audio_in: false, durations_s: "2-10", max_res: 1080p}
+        unit_cost: {value: 10, unit: second, currency: credits, source: "<source>", checked_on: YYYY-MM-DD}
+      text_to_video:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <video-tool>                       # no start frame; never for face shots
+        model: <model>
+        unit_cost: {value: 10, unit: second, currency: credits, source: "<source>", checked_on: YYYY-MM-DD}
+      lip_sync:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <lip-sync-tool>
+        model: <lip-sync-model>
+        input_rule: "vocal = isolated vocal stem only, never the full song"
+        supports: {audio_in: true, durations_s: "4-30"}
+        unit_cost: {value: 30, unit: second, currency: credits, source: "<source>", checked_on: YYYY-MM-DD}
+      frame_control:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <video-tool>                       # start frame + end frame
+        model: <end-frame-capable-model>
+        unit_cost: {value: 30, unit: second, currency: credits, source: "<source>", checked_on: YYYY-MM-DD}
+      upscale:
+        vendor: <video-vendor>
+        method: mcp
+        namespace: <connector-namespace>
+        tool: <upscale-tool>
+        model: <upscale-model>
+        unit_cost: {value: 20, unit: minute, currency: credits, source: "<source>", checked_on: YYYY-MM-DD}
+      generate_song:
+        vendor: <song-vendor>
+        method: manual                           # by default the owner presses Create; the bot may press it only with the owner's explicit opt-in and `method: mcp`
+        steps:
+          - "Bot hands over the QA'd lyric package in the vendor's paste order (Lyrics, Styles, Exclude, settings, Title last)."
+          - "The owner pastes it into the song vendor and presses Create."
+          - "The owner downloads the take as WAV and drops it into the job folder with the take name."
+        unit_cost: {value: <credits per Create>, unit: song, currency: credits, source: "<the vendor's own Create screen>", checked_on: YYYY-MM-DD}   # counts toward spend even on a plan
+      split_stems:
+        vendor: <song-vendor>
+        method: manual
+        unit_cost: {value: unknown, unit: track, note: "some vendors charge per stem and show no price; keep unknown until the price is read from the vendor, with a date", checked_on: unknown}
+      voice_tts:
+        vendor: none                             # optional; music videos never use TTS
+      align_words:
+        vendor: local
+        method: local
+        command: "python3 skills/audio-check/adapters/align_lyrics.py --audio <vocal_stem.wav> --lyrics <sheet.txt> --out-json words.json --out-srt lines.srt"
+        unit_cost: {value: 0, unit: free}
+      edit_assemble:       {vendor: local, method: local, tools: [ffmpeg, remotion]}
+      render_text_overlay: {vendor: local, method: local, tools: [remotion, "ffmpeg drawtext (simple text)"]}
+      measure_audio:       {vendor: local, method: local, tools: ["ffmpeg loudnorm/ebur128/silencedetect/astats"]}
+      measure_video:       {vendor: local, method: local, tools: ["ffmpeg signalstats/blackdetect/scene"]}
+    connector_checks:
+      - {namespace: <connector-namespace>, tool: <whoami-or-balance-tool>, purpose: "auth and credit balance before a yes request (free)"}
+
+  # ------------------------------------------------------------------
+  # New owner: filled in by the video-vendor-setup skill, one question at a time
+  # ------------------------------------------------------------------
+  owner:
+    spend_caps: [{unit: credits, amount: 0}]    # one entry per currency or account (e.g. runway_credits, suno_credits); stays 0 until the owner names a number; a cap is a ceiling, never a yes
+    monthly_cap: [{unit: credits, amount: null}]   # per unit; none until the owner names a number
+    takes_per_shot: 1                              # one take per shot; one retry cap for every cause: at most 2 regenerations per shot (hub § Spend)
+    vendors: {}                                 # per vendor: {plan: "", billing_mode: ""}, e.g. {runway: {plan: "...", billing_mode: credits}, suno: {plan: "...", billing_mode: credits}}; filled from the vendor's free status tool or the owner's answer
+    house_look: probe_each_job                  # or named palette/light/lens values
+    characters: own
+    filing: chat_only                           # or a named folder/page the owner gives
+    default_format: {aspect: "16:9", fps: 24}   # asked once; a job can override it
+    pacing_profile: default                     # slow | default | bar-cut | fast; default = 2.8-3.8 s average shot (16-21 cuts/min)
+    lip_sync_default: "on"                      # face-visible sung or spoken lines are lip-synced when a lip_sync vendor is set; otherwise closed-mouth motion
+    sound_design: none                          # stated default: the song is the only soundtrack unless a job asks for effects
+    song_create: owner                          # owner (default) = you paste the package and press Create; bot = only with your explicit opt-in and a connector that can press Create (method: mcp)
+    song_create_retries: 1                      # one extra Create, only if every take from the first Create fails QA (separate from the 2 regenerations per shot)
+    face_model_path: ""                         # set by setup when the owner keeps face_landmarker.task outside video-bot/scripts/qa/models/; the bot exports it as FACE_LANDMARKER_TASK before any face script
+    render_host: local                          # where ffmpeg/Remotion renders run: the bot's own machine unless the owner names another
+    vendors_yaml_path: ""                        # set by setup if this file is not in video-vendor-setup/
+    smoke_tests: {}                             # per capability: ran YYYY-MM-DD (cost) | skipped | not_offered
+    test_clip_first: true                        # not editable: always true
+    approval_before_publish: true                # not editable: always true
+    allowed_vendors: []
+    allowed_exceptions: []
+    never: []
+    capabilities:
+      generate_still:      {vendor: none, method: none, namespace: "", tool: "", model: "", args: {}, unit_cost: {value: null, unit: image,  currency: "", source: "", checked_on: ""}}
+      image_to_video:      {vendor: none, method: none, namespace: "", tool: "", model: "", face_lock_models: [], args: {}, supports: {end_frame: null, audio_in: null}, unit_cost: {value: null, unit: second, currency: "", source: "", checked_on: ""}}
+      text_to_video:       {vendor: none, method: none, namespace: "", tool: "", model: "", args: {}, unit_cost: {value: null, unit: second, currency: "", source: "", checked_on: ""}}
+      lip_sync:            {vendor: none, method: none, namespace: "", tool: "", model: "", args: {}, unit_cost: {value: null, unit: second, currency: "", source: "", checked_on: ""}}
+      frame_control:       {vendor: none, method: none, namespace: "", tool: "", model: "", args: {}, unit_cost: {value: null, unit: second, currency: "", source: "", checked_on: ""}}
+      upscale:             {vendor: none, method: none, namespace: "", tool: "", model: "", args: {}, unit_cost: {value: null, unit: minute, currency: "", source: "", checked_on: ""}}
+      generate_song:       {vendor: none, method: none, steps: [], unit_cost: {value: null, unit: song, currency: "", source: "", checked_on: ""}}
+      split_stems:         {vendor: none, method: none, steps: [], command: "", unit_cost: {value: null, unit: track, currency: "", source: "", checked_on: ""}}
+      voice_tts:           {vendor: none, method: none}                                   # optional
+      align_words:         {vendor: none, method: none, command: ""}                      # suggest a local aligner
+      edit_assemble:       {vendor: local, method: local, tools: [ffmpeg]}                # default works with no account
+      render_text_overlay: {vendor: local, method: local, tools: [ffmpeg]}
+      measure_audio:       {vendor: local, method: local, tools: [ffmpeg]}
+      measure_video:       {vendor: local, method: local, tools: [ffmpeg]}
+    connector_checks: []

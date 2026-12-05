@@ -1,0 +1,72 @@
+{
+  "_note": "Starting values from a small labelled set (8 known failures, 8 accepted controls). Re-tune on your own labelled clips.",
+  "mouth_to_vocal": {
+    "silent_span_min_s": 0.2,
+    "open_mar": 0.1,
+    "open_run_min_frames": 3,
+    "repeat_span_min_s": 0.6,
+    "burst_min_s": 0.08,
+    "repeat_min_bursts": 3,
+    "repeat_min_cycles": 2,
+    "cycle_open_mar": 0.2,
+    "cycle_prominence": 0.15
+  },
+  "lipsync_quality": {
+    "min_onsets": 5,
+    "onset_window_frames": 4,
+    "open_mar": 0.1,
+    "min_open_fraction": 0.8
+  },
+  "pause": {
+    "min_gap_floor_s": 0.4,
+    "align_window_s": 2.5,
+    "edit_shift_tol_s": 0.05,
+    "ear_check_beats": 2
+  },
+  "balance": {
+    "buried_lu": 7.0,
+    "pasted_lu": 4.0,
+    "gate_below_peak_lu": 10
+  },
+  "cut_pace": {
+    "floor_s": {
+      "slow": 5.0,
+      "default": 2.8,
+      "bar-cut": 3.0,
+      "fast": 2.2
+    },
+    "budget_cpm": {
+      "slow": [
+        7.5,
+        12
+      ],
+      "default": [
+        16,
+        21
+      ],
+      "bar-cut": [
+        16,
+        20
+      ],
+      "fast": [
+        21,
+        27
+      ]
+    },
+    "budget_over_frac": 0.1,
+    "short_sung_s": 1.2
+  },
+  "light": {
+    "luma_jump": 20,
+    "warm_cool_jump": 7
+  },
+  "hair_lock": {
+    "drift_max": 1.35,
+    "highlight_hsv": {
+      "h_min": 8,
+      "h_max": 32,
+      "s_min": 50,
+      "v_min": 100
+    }
+  }
+}

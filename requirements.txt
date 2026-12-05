@@ -1,0 +1,14 @@
+# Core QA scripts (qa/*.py): install these in the environment that runs the checks.
+numpy
+opencv-python
+mediapipe
+
+# Optional. Forced lyric alignment (audio/align_lyrics.py). Install these in their
+# own virtual environment and run that script with that environment's python:
+#   whisperx
+#   faster-whisper
+# Optional. Local stem splitting (split_stems), not used by the QA scripts themselves:
+#   demucs
+#
+# One more download, not on PyPI: MediaPipe's face landmarker model.
+# See qa/models/README.txt and the Setup section in README.md.
