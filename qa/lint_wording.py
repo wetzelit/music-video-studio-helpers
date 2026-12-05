@@ -171,12 +171,25 @@ EXCEPTION_WORDS = re.compile(r"\b(unless|except\w*|but|other than|apart from|bes
 STRUCT_SENTENCE = "The bot never posts or publishes; the owner's own tap on an approval card is the only way anything goes public, so a missed keyword cannot post anything"
 STRUCT_EXACT = STRUCT_SENTENCE.lower()
 
+# Approved sentences that may follow the exact H5 sentence in the same bullet or line (compared without a trailing period).
+# "This is the one posting rule." is allowed in every file, not only the hub. The other tail is the getting-started.md card sentence.
+H5_TAILS = {
+    "this is the one posting rule",
+    "that yes is your tap on an approval card; a chat message does not count, and with no card it hands you the file and you do it yourself",
+}
+
+def _h5_tail(s):
+    return s.strip().rstrip(".").strip()
+
 def exact_h5(low):
-    """the sentence carries the exact H5 text and no added exception, timing or default around it."""
+    """the sentence carries the exact H5 text, with only an allowed lead-in and no added exception, timing or default around it."""
     if H5_EXACT not in low:
         return False
+    # text before the exact sentence: only a list marker, "H5", "Post or upload: it", "it" or "the bot" (optional markdown bold)
+    head, tail = low.split(H5_EXACT, 1)
+    if re.fullmatch(r"[-*\s]*(h5\s+|post or upload:\s+it\s+|it\s+|the bot\s+\**)?", head) is None:
+        return False
     # nothing may follow the exact sentence except a pointer to H5 or the canonical tail "This is the one posting rule."
-    tail = low.split(H5_EXACT, 1)[1]
     tail_ok = re.fullmatch(r"\**\s*(\(\s*(see\s+)?(hub|house rule)?\s*h5\s*\))?\s*[.;]?\s*(this is the one posting rule\.?)?\s*", tail) is not None
     return tail_ok and not EXCEPTION_WORDS.search(low.replace(H5_EXACT, " ", 1))
 
@@ -200,8 +213,15 @@ def check_sentence(rel, n, s, block, status_source=False):
             bad.append((rel, n, "C a yes on the total or estimate with no canonical spend sentence in its block: add the canonical sentence or point to the hub spend rule", s))
     if SPEND_TOLERANCE.search(s) and SPEND_TERMS.search(s):
         bad.append((rel, n, "C a spend pass condition with a tolerance above the total shown (credits used must be at or under the shown total; see hub spend rule)", s))
+    # Rule A0: a sentence after the exact H5 sentence in the same block must be an approved tail (allowed in every file, not only the hub)
+    blow = block.lower().replace("\u2019", "'")
+    is_h5_follow = H5_EXACT not in low and H5_EXACT in blow and blow.find(low) > blow.find(H5_EXACT)
+    if is_h5_follow and _h5_tail(low) not in H5_TAILS:
+        bad.append((rel, n, "A a sentence added after the exact H5 sentence (only a pointer or an approved tail may follow it)", s))
     # Rule A: posting
-    if exact_struct(low):
+    if is_h5_follow and _h5_tail(low) in H5_TAILS:
+        pass        # an approved tail after H5, including "This is the one posting rule." outside the hub
+    elif exact_struct(low):
         pass        # the one structural sentence, word for word
     elif POSTS_OR_UPLOADS.search(clean):
         if not exact_h5(low):

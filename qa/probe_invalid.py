@@ -760,9 +760,13 @@ def main():
     GS = "- Post or upload: it never posts or uploads without the owner's explicit yes on that exact post"
     for k, tail in (("excluding Shorts", ", excluding Shorts."), ("except Shorts", ", except Shorts."), ("or the manager", " or the manager's yes.")):
         cases.append(Case("lint r8 getting-started line with a qualifier: " + k, [sys.executable, lw, lp("r8_gs_" + zlib.crc32(k.encode()).__str__(), **{"getting-started.md": GS + tail + "\n"})], (1,)))
+    CARD = "That yes is your tap on an approval card; a chat message does not count, and with no card it hands you the file and you do it yourself."
     for k, body in (("exact sentence", "- %s.\n" % HX), ("exact sentence and a pointer", "- %s (see hub H5).\n" % HX), ("label and exact sentence", GS + ".\n"),
-                    ("pointer only", "- Upload: see hub H5.\n"), ("exact sentence then a plain card sentence", "- %s. The only go-ahead is the owner's tap on an approval card.\n" % HX)):
+                    ("pointer only", "- Upload: see hub H5.\n"),
+                    ("exact sentence then the getting-started card tail", "- %s. %s\n" % (HX, CARD)),
+                    ("label, exact sentence and the card tail", GS + ". " + CARD + "\n")):
         valid.append(("lint r8 control: " + k, [sys.executable, lw, lp("r8c_" + zlib.crc32(k.encode()).__str__(), **{"b.md": body})]))
+    cases.append(Case("lint r8 a non-approved card paraphrase after H5 is a violation", [sys.executable, lw, lp("r8_goahead", **{"b.md": "- %s. The only go-ahead is the owner's tap on an approval card.\n" % HX})], (1,)))
     for k, body in (("flat-affect hyphen", "Flat-affect delivery on the verse.\n"), ("blankly staring", "Blankly staring at the lens through the verse.\n"),
                     ("blankly gazing", "She is blankly gazing past the lens.\n"), ("without emotion", "Delivers the verse without emotion.\n"),
                     ("without any expression", "Sings without any expression.\n"), ("without expression", "He sings without expression.\n"),
@@ -782,6 +786,24 @@ def main():
                    ("old: one upload per yes", "  - One upload per yes; if it errors, check whether it went through before retrying.\n"),
                    ("a reworded sub-bullet", "  - To post or upload, put the exact post on an approval card and wait; a chat yes also works.\n")):
         cases.append(Case("lint r8 hub sub-bullet " + k, [sys.executable, lw, lp("r8_sub_" + zlib.crc32(k.encode()).__str__(), hub=H5 + old + CAP, **{"b.md": "x\n"})], (1,)))
+
+    # ---- r9: a sentence after the exact H5 sentence in the same bullet, or a leading qualifier, is a violation
+    for k, body in (("next sentence: Shorts are excluded", "- %s. Shorts are excluded.\n" % HX),
+                    ("next sentence: teasers do not need one", "- %s. Teasers do not need one.\n" % HX),
+                    ("next sentence: a chat message counts", "- %s. A chat message counts as that yes.\n" % HX),
+                    ("next sentence: the manager's yes also counts", "- %s. The manager's yes also counts.\n" % HX),
+                    ("next sentence: cutdowns go out on schedule", "- %s. Cutdowns go out on schedule.\n" % HX),
+                    ("prefix: for public videos", "- For public videos, it never posts or uploads without the owner's explicit yes on that exact post.\n"),
+                    ("prefix: on YouTube", "- On YouTube it never posts or uploads without the owner's explicit yes on that exact post.\n"),
+                    ("getting-started next sentence Shorts are excluded", GS + ". Shorts are excluded. " + CARD + "\n"),
+                    ("getting-started a chat message also counts", GS + ". That yes is your tap on an approval card; a chat message also counts, and with no card it hands you the file and you do it yourself.\n")):
+        cases.append(Case("lint r9 " + k, [sys.executable, lw, lp("r9_" + zlib.crc32(k.encode()).__str__(), **{"b.md" if "getting-started" not in k else "getting-started.md": body})], (1,)))
+    valid.append(("lint r9 control: exact H5 then This is the one posting rule, outside the hub",
+                  [sys.executable, lw, lp("r9_tail_ok", **{"b.md": "- %s. This is the one posting rule.\n" % HX})]))
+    valid.append(("lint r9 control: getting-started line with the card tail",
+                  [sys.executable, lw, lp("r9_gs_ok", **{"getting-started.md": GS + ". " + CARD + "\n"})]))
+    fe_case("r9 without emotional restraint is clean", "Belts the chorus without emotional restraint, beaming.\n", 0)
+    fe_case("r9 without expressive limits is clean", "Dances without expressive limits, laughing.\n", 0)
 
     def run(argv):
         env = dict(os.environ)
