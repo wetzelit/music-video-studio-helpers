@@ -12,7 +12,8 @@ are the hub's own H5, spend and regeneration-cap definitions (the sources; skipp
 
 KEYWORD AID, NOT A PROOF: this lint catches the listed phrases and their common forms, not every rewording. The binding posting rule is
 structural: the bot never posts or publishes, and the owner's own tap on an approval card is the only way anything goes public.
-Details of what it catches: the hub's H5 must be the exact full line; the exact H5 sentence with an added exception, timing or default
+Details of what it catches: the hub's H5 must be the exact full line; a sentence before or after the exact H5 sentence in the same bullet
+is a violation unless it is an allowed lead-in or an approved tail; the exact H5 sentence with an added exception, timing or default
 (EXCEPTION_WORDS) is a violation; repost, reupload, republish, crosspost, autopost and auto-publish count as posting words; "schedule it on
 YouTube", "make it public" and "release it to the channel" count too; a pointer to H5 that says "automatically" or "right away" is a
 violation; the hub's regeneration-cap block is linted sentence by sentence; mapping.md and models/ folders are linted; a --notes path
@@ -172,10 +173,12 @@ STRUCT_SENTENCE = "The bot never posts or publishes; the owner's own tap on an a
 STRUCT_EXACT = STRUCT_SENTENCE.lower()
 
 # Approved sentences that may follow the exact H5 sentence in the same bullet or line (compared without a trailing period).
-# "This is the one posting rule." is allowed in every file, not only the hub. The other tail is the getting-started.md card sentence.
+# "This is the one posting rule." is allowed in every file, not only the hub. The others are the getting-started.md card sentence
+# and the package README sentence that names the approval-card tap.
 H5_TAILS = {
     "this is the one posting rule",
     "that yes is your tap on an approval card; a chat message does not count, and with no card it hands you the file and you do it yourself",
+    "finished files come back to you, and the only yes is your tap on an approval card",
 }
 
 def _h5_tail(s):
@@ -218,6 +221,10 @@ def check_sentence(rel, n, s, block, status_source=False):
     is_h5_follow = H5_EXACT not in low and H5_EXACT in blow and blow.find(low) > blow.find(H5_EXACT)
     if is_h5_follow and _h5_tail(low) not in H5_TAILS:
         bad.append((rel, n, "A a sentence added after the exact H5 sentence (only a pointer or an approved tail may follow it)", s))
+    # Rule A0b: nothing may come before the exact H5 sentence in the same block either (a lead-in sentence is a qualifier)
+    if H5_EXACT not in low and H5_EXACT in blow and -1 < blow.find(low) < blow.find(H5_EXACT):
+        if re.fullmatch(r"[-*\s]*(h5|post or upload:\s+it|it|the bot\s*\**)?", _h5_tail(low)) is None:
+            bad.append((rel, n, "A a sentence added before the exact H5 sentence in the same bullet (put it on its own line or drop it)", s))
     # Rule A: posting
     if is_h5_follow and _h5_tail(low) in H5_TAILS:
         pass        # an approved tail after H5, including "This is the one posting rule." outside the hub

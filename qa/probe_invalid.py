@@ -805,6 +805,23 @@ def main():
     fe_case("r9 without emotional restraint is clean", "Belts the chorus without emotional restraint, beaming.\n", 0)
     fe_case("r9 without expressive limits is clean", "Dances without expressive limits, laughing.\n", 0)
 
+    # ---- r10: a sentence before the exact H5 sentence in the same bullet (including a wrapped line) is a violation
+    for k, body in (("previous sentence: Shorts are excluded", "- Shorts are excluded. %s.\n" % HX),
+                    ("previous sentence: teasers do not need one", "- Teasers do not need one. %s.\n" % HX),
+                    ("previous sentence: a chat message counts", "- A chat message counts as that yes. %s.\n" % HX),
+                    ("previous sentence: cutdowns go out on schedule", "- Cutdowns go out on schedule. %s.\n" % HX),
+                    ("wrapped previous sentence: Shorts are excluded", "- Shorts are excluded.\n  %s.\n" % HX)):
+        cases.append(Case("lint r10 " + k, [sys.executable, lw, lp("r10_" + zlib.crc32(k.encode()).__str__(), **{"b.md": body})], (1,)))
+    valid.append(("lint r10 control: exact H5 then the package README card tail",
+                  [sys.executable, lw, lp("r10_readme_ok", **{"b.md": "- %s. Finished files come back to you, and the only yes is your tap on an approval card.\n" % HX})]))
+    cases.append(Case("lint r10 loosened package README tail: a yes in chat also counts",
+                      [sys.executable, lw, lp("r10_readme_loose", **{"b.md": "- %s. Finished files come back to you, and a yes in chat also counts.\n" % HX})], (1,)))
+    fe_case("r10 Expression: neutral", "Expression: neutral.\n", 1)
+    fe_case("r10 smileless", "A smileless close-up through the verse.\n", 1)
+    fe_case("r10 stops smiling", "She stops smiling on the last word.\n", 1)
+    fe_case("r10 control: cannot stop smiling is clean", "She cannot stop smiling, eyes alive.\n", 0)
+    fe_case("r10 control: never stops smiling is clean", "He never stops smiling, beaming at the lens.\n", 0)
+
     def run(argv):
         env = dict(os.environ)
         try:

@@ -10,10 +10,10 @@ if [ $# -eq 0 ]; then
 fi
 # ONE word list for what is banned. pat finds it; ban is the same words, and only these may be cancelled by a directly preceding negation.
 # Keyword aid: it catches these phrases and their common forms, not every rewording (the README says so).
-core='serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank( expression| stare| face| look| gaze| eyes)?|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat([ -]affect|[ -]expression)?|no emotion|no expression|poker[ -]?face(d)?|unsmiling'
+core='serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank( expression| stare| face| look| gaze| eyes)?|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat([ -]affect|[ -]expression)?|no emotion|no expression|poker[ -]?face(d)?|unsmiling|smileless'
 # pat = the banned words, minus the bare adjectives that are fine alone ("neutral grey wall", "a flat lay", "blank canvas"), plus the negated-smile forms
 # and "blank" said about the face ("her face is blank", "eyes go blank").
-pat="serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank (expression|stare|face|look|gaze|eyes)|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat[ -](affect|expression)|no emotion|no expression|without (any |a |an )?(emotions?|expressions?)\b|blankly[ -]+(star|gaz|look)[a-z]*|poker[ -]?face(d)?|unsmiling|no smil(e|es|ing)|((do|does|did|will|would|should|must|can|could)[ ]*(not|n.t)|not|never|cannot|can.t|won.t)[ ]+(once[ ]+)?smil(e|es|ed|ing)|without (a |any |one )?(single )?smil(e|es|ing)|(face|expression|eyes?|look|gaze|stare|features)[^.;]{0,30}\\bblank(ly)?\\b"
+pat="serious[ ,-]*neutral|neutral( facial)?( expression| face| look)|serious (expression|face|look)|straight[ -]?faced?|stone[ -]?faced|impassive|stoic|blank (expression|stare|face|look|gaze|eyes)|blank[ -]?(faced|eyed)|expressionless|emotionless|deadpan|flat[ -](affect|expression)|no emotion|no expression|without (any |a |an )?(emotions?|expressions?)\b|blankly[ -]+(star|gaz|look)[a-z]*|poker[ -]?face(d)?|unsmiling|smileless|expressions?\s*:\s*neutral|no smil(e|es|ing)|((do|does|did|will|would|should|must|can|could)[ ]*(not|n.t)|not|never|cannot|can.t|won.t)[ ]+(once[ ]+)?smil(e|es|ed|ing)|without (a |any |one )?(single )?smil(e|es|ing)|(face|expression|eyes?|look|gaze|stare|features)[^.;]{0,30}\\bblank(ly)?\\b|\\bstops?[ ]+smil(e|es|ing|ed)\\b"
 # a negation counts only when a banned word directly follows it (a list such as "not blank/stoic or deadpan" counts); the rest of the sentence stays checked
 ban="(${core})"
 sep='([ ]*[/,][ ]*|[ ]+(or|and)[ ]+)'
@@ -47,7 +47,9 @@ for f in "$@"; do
     exit 3
   fi
   hits=$(printf '%s\n' "$norm" | grep -vi 'owner-asked-flat' \
-    | sed -E "s#\b(not|never|no longer|avoid|banned:?)[ ]+(a |an |the )?${ban}(${sep}${ban})*\b##Ig" | grep -iE "$pat")
+    | sed -E "s#\b(not|never|no longer|avoid|banned:?)[ ]+(a |an |the )?${ban}(${sep}${ban})*\b##Ig" \
+    | sed -E "s#\b(never|can('t|.t|not)|could(n.t| not)|won('t|.t)|will not|does(n.t| not)|did(n.t| not)|would(n.t| not)|do not)[ ]+stops?[ ]+smil(e|es|ing|ed)\b##Ig" \
+    | grep -iE "$pat")
   if [ -n "$hits" ]; then echo "FLAT WORDING in $f:"; echo "$hits" | cut -c1-300 | head -20; rc=1; fi
 done
 exit $rc
