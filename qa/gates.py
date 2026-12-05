@@ -27,14 +27,21 @@ except ImportError as _e:
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import validate as V_
-TOL = json.load(open(os.path.join(HERE, 'tolerances.json')))
+MAX_T = V_.MAX_T
+def _no_const(c): raise V_.InvalidInput(f'JSON constant {c} is not a number')
+def load_json(path):
+    """strict UTF-8 JSON; NaN and Infinity literals are refused."""
+    return json.loads(V_.read_text(path, normalize=False), parse_constant=_no_const)
+TOL = load_json(os.path.join(HERE, 'tolerances.json'))
 
 # ---------- audio helpers ----------
 def load_audio(path, sr=16000, ss=None, t=None, af=None):
     cmd = ['ffmpeg', '-v', 'error'] + (['-ss', str(ss)] if ss is not None else []) + (['-t', str(t)] if t is not None else []) + ['-i', path]
     if af: cmd += ['-af', af]
     cmd += ['-vn', '-f', 'f32le', '-ac', '1', '-ar', str(sr), '-']
-    return np.frombuffer(subprocess.run(cmd, capture_output=True, check=True).stdout, np.float32)
+    x = np.frombuffer(subprocess.run(cmd, capture_output=True, check=True).stdout, np.float32)
+    V_.has_samples(len(x), path)
+    return x
 
 def env_db(x, sr=16000, hop=0.02):
     h = int(hop * sr); k = len(x) // h
@@ -52,6 +59,7 @@ def vocal_activity(vocal_wav, floor_db, hop=0.02):
     """Voice-activity on the isolated vocal stem (isolated vocal stem only, never the full mix). floor_db is absolute dBFS on the
     150 Hz-4 kHz band (an alternative floor is the stem's 95th-percentile level minus 25 dB)."""
     e = env_db(load_audio(vocal_wav, af='highpass=f=150,lowpass=f=4000'))
+    V_.has_samples(len(e), vocal_wav)
     act = e > floor_db
     for v, i, j in runs(act):          # close <80 ms holes, drop <60 ms blips
         if not v and j - i < 4: act[i:j] = True
@@ -61,11 +69,13 @@ def vocal_activity(vocal_wav, floor_db, hop=0.02):
 
 # ---------- face helpers ----------
 def mar_series(face_json):
-    d = json.load(open(face_json)); fps = V_.positive(d['fps'], 'fps')
-    if not isinstance(d['frames'], list) or not all(isinstance(f, dict) and 'ok' in f for f in d['frames']):
-        raise V_.InvalidInput(f'{face_json}: frames must be a list of face records')
-    mar = np.array([V_.nonneg(f['mar'], 'mar') if f['ok'] else np.nan for f in d['frames']])
-    if len(mar) == 0 or np.all(np.isnan(mar)): raise TypeError(f'no usable face frames in {face_json}')
+    d = load_json(face_json)
+    if not isinstance(d, dict) or 'fps' not in d or 'frames' not in d: raise V_.InvalidInput(f'{face_json}: needs fps and frames')
+    fps = V_.in_range(d['fps'], 1, 1000, 'fps')
+    if not isinstance(d['frames'], list) or not d['frames'] or not all(isinstance(f, dict) and isinstance(f.get('ok'), bool) for f in d['frames']):
+        raise V_.InvalidInput(f'{face_json}: frames must be a non-empty list of face records with a true/false ok')
+    mar = np.array([V_.in_range(f.get('mar'), 0, 10, 'mar') if f['ok'] else np.nan for f in d['frames']])
+    if np.all(np.isnan(mar)): raise V_.InvalidInput(f'no usable face frames in {face_json}')
     return fps, mar
 
 def mouth_cycles(m, open_thr, prominence):
@@ -89,10 +99,11 @@ def mouth_cycles(m, open_thr, prominence):
 # ---------- gate: mouth-to-vocal (silent spans + repeated words) ----------
 def mouth_to_vocal(face_json, vocal_wav, words, floor_db):
     T = TOL['mouth_to_vocal']
-    V_.num(floor_db, 'floor_db'); V_.words(words)
+    V_.in_range(floor_db, -90, -10, 'floor_db'); V_.words(words)
     fps, mar = mar_series(face_json)
     e, act = vocal_activity(vocal_wav, floor_db)
     hop = 0.02
+    V_.covers(len(mar) / fps, len(act) * hop, f'face_json {face_json} (face track vs vocal length)')
     wspans = [(w['start'], w['end']) for w in words]
     def has_word(a, b): return any(s < b and t > a for s, t in wspans)
     silent = [(i * hop, j * hop) for v, i, j in runs(act) if not v and (j - i) * hop >= T['silent_span_min_s'] and not has_word(i * hop + 0.05, j * hop - 0.05)]
@@ -143,7 +154,9 @@ def lipsync_quality(face_json, words):
     T = TOL['lipsync_quality']
     V_.words(words)
     fps, mar = mar_series(face_json)
-    ons = V_.dedupe_onsets([w for w in words if w['start'] * fps < len(mar) - 4])
+    late = [w for w in words if w['start'] * fps >= len(mar) - 4]
+    if late: raise V_.InvalidInput(f"face track ends at {len(mar) / fps:.2f} s, before the word '{late[0]['word']}' at {late[0]['start']} s")
+    ons = V_.dedupe_onsets(words)
     if len(ons) < T['min_onsets']:
         return dict(gate='lipsync_quality', verdict='NOT RUN', reason=f'{len(ons)} word onsets in clip (< {T["min_onsets"]}); cannot spot-check')
     hits = []
@@ -166,7 +179,7 @@ def pause_check(vocal_wav, inst_wav, floor_db, bpm, sections, ref_inst=None, ref
     """sections: list of [start,end] clip-relative (a rest that touches a section edge is a planned instrumental break).
     ref_inst/ref_vocal: the accepted song take's stems (Part A pass), aligned so clip t=0 is ref t=ref_offset_s."""
     T = TOL['pause']
-    V_.num(floor_db, 'floor_db'); V_.positive(bpm, 'bpm'); V_.num(ref_offset_s, 'ref_offset_s')
+    V_.in_range(floor_db, -90, -10, 'floor_db'); V_.in_range(bpm, 30, 300, 'bpm'); V_.in_range(ref_offset_s, -MAX_T, MAX_T, 'ref_offset_s')
     beat = 60.0 / bpm; min_gap = max(beat, T['min_gap_floor_s'])
     e, act = vocal_activity(vocal_wav, floor_db); hop = 0.02
     if not act.any(): raise V_.InvalidInput(f'no vocal above floor_db {floor_db} in {vocal_wav}')
@@ -178,6 +191,7 @@ def pause_check(vocal_wav, inst_wav, floor_db, bpm, sections, ref_inst=None, ref
     sr = 8000
     inst = load_audio(inst_wav, sr=sr)
     V_.not_silent(np.abs(inst).max() if len(inst) else 0, f'inst_wav {inst_wav}')
+    V_.covers(len(inst) / sr, dur, f'inst_wav {inst_wav} (vs the vocal length)')
     refI = load_audio(ref_inst, sr=sr) if ref_inst else None
     if refI is not None:
         V_.not_silent(np.abs(refI).max() if len(refI) else 0, f'ref_inst {ref_inst}')
@@ -236,13 +250,18 @@ def short_term(path):
 
 def balance_check(vocal_wav, inst_wav, sections, gain_vocal_db=0.0, under=None, over=None):
     T = TOL['balance']; under = T['buried_lu'] if under is None else under; over = T['pasted_lu'] if over is None else over
-    V_.positive(under, 'under'); V_.positive(over, 'over'); V_.num(gain_vocal_db, 'gain_vocal_db')
+    V_.in_range(under, 0.5, 24, 'under'); V_.in_range(over, 0.5, 24, 'over'); V_.in_range(gain_vocal_db, -24, 24, 'gain_vocal_db')
     if not isinstance(sections, list) or not sections: raise V_.InvalidInput('sections must be a non-empty list of [name, start, end]')
     for sec in sections:
         if not isinstance(sec, (list, tuple)) or len(sec) != 3 or not isinstance(sec[0], str) or not sec[0]:
             raise V_.InvalidInput('each section must be [name, start, end]')
         V_.span(sec[1], sec[2], None, f'section {sec[0]}')
-    tv, V = short_term(vocal_wav); ti, I = short_term(inst_wav); n = min(len(V), len(I)); tv, V, I = tv[:n], V[:n] + gain_vocal_db, I[:n]
+    ordered = sorted(sections, key=lambda s: s[1])
+    for x, y in zip(ordered, ordered[1:]):
+        if y[1] < x[2]: raise V_.InvalidInput(f'sections {x[0]} and {y[0]} overlap or repeat')
+    tv, V = short_term(vocal_wav); ti, I = short_term(inst_wav)
+    V_.covers(len(I), len(V), 'inst_wav (vs the vocal length)'); V_.covers(len(V), len(I), 'vocal_wav (vs the inst length)')
+    n = min(len(V), len(I)); tv, V, I = tv[:n], V[:n] + gain_vocal_db, I[:n]
     out = []; fails = []
     for name, a, b in sections:
         s = (tv >= a) & (tv < b)
@@ -270,9 +289,10 @@ def cut_pace(shots, sung, profile='default', budget=None, declared_hits=()):
     shots = V_.pairs(shots, 'shots', tile=True, minimum=2)
     shots = [(a, b) for a, b in shots]
     V_.flag_list(sung, len(shots), 'sung')
-    if len(budget) != 2 or not 0 < V_.num(budget[0], 'budget') <= V_.num(budget[1], 'budget'): raise V_.InvalidInput('budget must be [low, high] cuts per minute')
-    if not isinstance(declared_hits, (list, tuple)) or not all(isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(shots) for i in declared_hits):
-        raise V_.InvalidInput('declared_hits must be shot indexes inside the list')
+    if len(shots) > 2000: raise V_.InvalidInput('more than 2000 shots is not a music-video shot list')
+    if len(budget) != 2 or not V_.in_range(budget[0], 1, 120, 'budget') <= V_.in_range(budget[1], 1, 120, 'budget'): raise V_.InvalidInput('budget must be [low, high] cuts per minute')
+    if not isinstance(declared_hits, (list, tuple)): raise V_.InvalidInput('declared_hits must be a list of shot indexes')
+    for i in declared_hits: V_.whole(i, 0, len(shots) - 1, 'declared_hits item')
     L = [b - a for a, b in shots]; dur = shots[-1][1] - shots[0][0]
     asl = float(np.mean(L)); cpm = (len(shots) - 1) / dur * 60 if dur > 0 else 0
     fails = []
@@ -296,7 +316,7 @@ def shot_light(clip, shots):
     T, Y, U, V = map(np.array, (T, Y, U, V))
     res = []
     for a, b in shots:
-        if a < 0 or b > T.max() + 0.5: raise V_.InvalidInput(f'shot {a}-{b} s is outside the {T.max():.2f} s clip')
+        if a < 0 or b > T.max() + 0.25: raise V_.InvalidInput(f'shot {a}-{b} s is outside the {T.max():.2f} s clip')
         s = (T >= a + 0.05) & (T < b - 0.05)
         if s.sum() < 2: s = (T >= a) & (T < b)
         if s.sum() == 0: raise TypeError(f'shot {a}-{b} s has no frames in {clip}')
@@ -307,8 +327,10 @@ def light_continuity(clip, shots, scenes, exempt=(), luma=None, warm=None):
     T = TOL['light']; luma = T['luma_jump'] if luma is None else luma; warm = T['warm_cool_jump'] if warm is None else warm
     shots = V_.pairs(shots, 'shots', minimum=2)
     if not isinstance(scenes, list) or len(scenes) != len(shots): raise V_.InvalidInput('need one scene label per shot')
-    if not all(isinstance(i, int) and not isinstance(i, bool) and 0 < i < len(shots) for i in exempt): raise V_.InvalidInput('exempt must be cut indexes inside the list')
-    V_.positive(luma, 'luma'); V_.positive(warm, 'warm')
+    if not isinstance(exempt, (list, tuple)): raise V_.InvalidInput('exempt must be a list of cut indexes')
+    for i in exempt: V_.whole(i, 1, len(shots) - 1, 'exempt item')
+    for s_ in scenes: V_.whole(s_, 0, 10000, 'scene number')
+    V_.in_range(luma, 1, 255, 'luma'); V_.in_range(warm, 1, 255, 'warm')
     m = shot_light(clip, shots); fails = []; ev = []
     for i in range(1, len(shots)):
         dy, dw = m[i][0] - m[i - 1][0], m[i][1] - m[i - 1][1]
@@ -331,7 +353,9 @@ if __name__ == '__main__':
         print(__doc__); print('gates:', ', '.join(GATES)); sys.exit(2)
     raw = sys.argv[2]
     try:
-        kw = json.load(open(raw[1:])) if raw.startswith('@') else json.loads(raw)
+        V_.no_extra_args(sys.argv[3:])
+        kw = load_json(raw[1:]) if raw.startswith('@') else json.loads(raw, parse_constant=_no_const)
+        if not isinstance(kw, dict): raise V_.InvalidInput('the gate input must be a JSON object')
         for k in ('shots', 'sections', 'declared_hits'):
             if k in kw: kw[k] = [tuple(x) if isinstance(x, list) else x for x in kw[k]]
         r = GATES[sys.argv[1]](**kw)

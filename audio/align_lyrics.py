@@ -70,15 +70,18 @@ def main():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qa"))
     import validate as V_
     try:
-        V_.nonneg(a.pad, "--pad")
-        if not 0 < V_.num(a.min_coverage, "--min-coverage") <= 1:
-            raise V_.InvalidInput("--min-coverage must be above 0 and at most 1")
+        V_.in_range(a.pad, 0, 30, "--pad")
+        V_.in_range(a.min_coverage, 0.01, 1, "--min-coverage")
     except V_.InvalidInput as e:
         print(json.dumps({"verdict": "NOT RUN", "reason": str(e)})); return 3
     for p in (a.audio, a.lyrics):
         if not os.path.isfile(p) or not os.access(p, os.R_OK):
             print(json.dumps({"verdict": "NOT RUN", "reason": f"missing or unreadable {p}"})); return 3
-    lines = parse_lyrics(open(a.lyrics, encoding="utf-8").read(), a.keep_adlibs)
+    try:
+        lyric_text = V_.read_text(a.lyrics)     # strict UTF-8 and the shared normalizer
+    except V_.InvalidInput as e:
+        print(json.dumps({"verdict": "NOT RUN", "reason": str(e)})); return 3
+    lines = parse_lyrics(lyric_text, a.keep_adlibs)
     if not lines:
         print(json.dumps({"verdict": "NOT RUN", "reason": "no lyric lines after parsing"})); return 3
 

@@ -78,7 +78,7 @@ if __name__ == '__main__':
         if not os.path.isfile(a.clip) or _n <= 0:
             print(json.dumps(dict(verdict='NOT RUN', reason=f'cannot read video {a.clip}'))); sys.exit(3)
         _dur = _n / _fps
-        V_.positive(a.drift_max, '--drift-max')
+        V_.in_range(a.drift_max, 1.0, 100, '--drift-max')
         _s, _e = V_.span(a.start, a.end, _dur, 'span', min_len=5 / _fps, open_ended=True)
         if a.end is None and (_dur - _s) * _fps < 5:
             raise V_.InvalidInput(f'span {_s}-{_dur:.2f} s is shorter than 5 frames')

@@ -140,17 +140,27 @@ def self_test():
     print("self-test: %s" % ("PASS" if bad == 0 else "FAIL (%d wrong)" % bad))
     return 0 if bad == 0 else 1
 
+def parse_args(argv):
+    """strict: clip path first, then only --start S, --end E, --expect X, --json F (each once, each with a value). Anything else is NOT RUN."""
+    if not argv or argv[0].startswith("-"):
+        raise V_.InvalidInput("the first argument must be the clip path")
+    opts = {"--start": 0.0, "--end": None, "--expect": "any", "--json": None}; seen = set(); i = 1
+    while i < len(argv):
+        k = argv[i]
+        if k not in opts or k in seen or i + 1 >= len(argv):
+            raise V_.InvalidInput("unexpected or repeated argument %r (use --start S --end E --expect push-in|pull-out|any --json FILE)" % k)
+        v = argv[i + 1]; seen.add(k); i += 2
+        opts[k] = float(v) if k in ("--start", "--end") else v
+    return argv[0], opts["--start"], opts["--end"], opts["--expect"], opts["--json"]
+
 def main(argv):
-    if argv and argv[0] in ("-h", "--help"):
+    if argv in (["-h"], ["--help"]):
         print(__doc__); return 0
-    if "--self-test" in argv:
+    if argv == ["--self-test"]:
         return self_test()
-    if not argv or argv[0].startswith("--"):
+    if not argv:
         print(__doc__); return 3
-    path = argv[0]
-    def opt(name, cast=str, default=None):
-        return cast(argv[argv.index(name) + 1]) if name in argv else default
-    start, end, expect, out = opt("--start", float, 0.0), opt("--end", float, None), opt("--expect", str, "any"), opt("--json")
+    path, start, end, expect, out = parse_args(argv)
     V_.is_choice(expect, ("push-in", "pull-out", "any"), "--expect")
     cap = cv2.VideoCapture(path)
     dur = (cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 24.0)) if cap.isOpened() else None

@@ -14,11 +14,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import validate as V_
 
 def norm(s):
-    return re.sub(r"\s+", " ", (s or "").strip().lower())
+    """the shared text normalizer (validate.normalize_text), then lower case and single spaces."""
+    return re.sub(r"\s+", " ", V_.normalize_text(s or "", "shots text").strip().lower())
+
+def kind_of(s):
+    """"picture" (default) or "card", after the shared normalizer; anything else is NOT RUN."""
+    k = norm(s.get("kind") or "picture")
+    if k not in ("picture", "card"):
+        raise V_.InvalidInput("shot %s: kind must be picture or card, got %r" % (s.get("id"), s.get("kind")))
+    return k
 
 def check(shots):
     """Return a list of (left_id, right_id, move, framing) failures."""
-    pics = [s for s in shots if (s.get("kind") or "picture").lower() != "card"]
+    pics = [s for s in shots if kind_of(s) != "card"]
     pics = sorted(pics, key=lambda s: float(s.get("start", 0)))
     bad = []
     for a, b in zip(pics, pics[1:]):
@@ -60,25 +68,29 @@ if __name__ == "__main__":
             sys.exit(0)
         if len(sys.argv) == 1:
             print("NOT RUN: pass a shots.json file (or --self-test)"); sys.exit(3)
+        if len(sys.argv) > 2:
+            print(f"NOT RUN: unexpected extra arguments {sys.argv[2:]}"); sys.exit(3)
         if sys.argv[1] in ("--self-test", "-t"):
             print(self_test()); sys.exit(0)
         path = sys.argv[1]
         if not os.path.isfile(path):
             print(f"NOT RUN: {path} is not a file"); sys.exit(3)
         try:
-            data = json.load(open(path, encoding="utf-8"))
+            data = json.loads(V_.read_text(path, normalize=False), parse_constant=lambda c: (_ for _ in ()).throw(V_.InvalidInput("JSON constant %s is not a number" % c)))
             shots = data["shots"] if isinstance(data, dict) else data
         except Exception as e:
             print(f"NOT RUN: cannot read {path}: {e}"); sys.exit(3)
-        n_pic = sum(1 for s in shots if isinstance(s, dict) and (s.get("kind") or "picture").lower() != "card") if isinstance(shots, list) else 0
-        if not isinstance(shots, list) or n_pic < 2:
+        if not isinstance(shots, list) or not all(isinstance(s, dict) for s in shots):
+            print(f"NOT RUN: {path} must hold a list of shot objects"); sys.exit(3)
+        n_pic = sum(1 for s in shots if kind_of(s) != "card")
+        if n_pic < 2:
             print(f"NOT RUN: {path} has fewer than 2 picture shots"); sys.exit(3)
-        nofield = [s.get("id") for s in shots if isinstance(s, dict) and (s.get("kind") or "picture").lower() != "card" and not (norm(s.get("move")) and norm(s.get("framing")))]
+        nofield = [s.get("id") for s in shots if kind_of(s) != "card" and not (norm(s.get("move")) and norm(s.get("framing")))]
         if nofield:
             print(f"NOT RUN: picture shots without move or framing: {nofield[:5]}"); sys.exit(3)
         try:
             prev_end = None
-            for s in sorted((s for s in shots if isinstance(s, dict) and (s.get("kind") or "picture").lower() != "card"), key=lambda s: float(s["start"])):
+            for s in sorted((s for s in shots if kind_of(s) != "card"), key=lambda s: V_.time_s(s.get("start"), "start")):
                 st, en = V_.span(s.get("start"), s.get("end"), None, "shot %s" % s.get("id"))
                 if prev_end is not None and st < prev_end - 0.05:
                     raise V_.InvalidInput("shot %s overlaps the one before it" % s.get("id"))

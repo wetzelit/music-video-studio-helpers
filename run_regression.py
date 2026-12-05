@@ -48,7 +48,7 @@ def main():
     if a.tol:
         import gates as gates_mod
         try:
-            gates_mod.TOL = json.load(open(a.tol))
+            gates_mod.TOL = gates_mod.load_json(a.tol)
         except Exception as e:
             return not_run("cannot read tolerances file %s: %s" % (a.tol, e))
 
@@ -69,7 +69,7 @@ def main():
     if not os.path.isfile(a.manifest):
         return not_run("manifest is not a file: %s" % a.manifest)
     try:
-        man = json.load(open(a.manifest))
+        man = gates.load_json(a.manifest)
     except Exception as e:
         return not_run("cannot read manifest: %s" % e)
     clips = man.get("clips") if isinstance(man, dict) else None
@@ -89,9 +89,9 @@ def main():
             if not isinstance(c.get("video", ""), str) or ("video" in c and not os.path.isfile(c["video"])):
                 raise V_.InvalidInput("clip %r: video is not a file" % c["id"])
             if "floor_db" in c:
-                V_.num(c["floor_db"], "floor_db")
+                V_.in_range(c["floor_db"], -90, -10, "floor_db")
             if "bpm" in c:
-                V_.positive(c["bpm"], "bpm")
+                V_.in_range(c["bpm"], 30, 300, "bpm")
     except V_.InvalidInput as e:
         return not_run(str(e))
 

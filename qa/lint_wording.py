@@ -87,7 +87,7 @@ def blocks_indented(path):
     """like blocks(), and also yield the indent of the block's first line: (first_line_number, text, indent)."""
     cur, start, ind = [], 0, 0
     one_line = path.endswith(".json")      # JSON: each line is its own block, so a reported line number is the real line
-    for n, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
+    for n, line in enumerate(V_.read_text(path).split("\n"), 1):     # strict UTF-8 and the shared normalizer; anything else is NOT RUN
         t = line.strip()
         starts_new = (not t) or one_line or bool(re.match(r"(-|\*|\d+\.|\||#|---)", t))
         if starts_new and cur:
@@ -100,6 +100,9 @@ def blocks_indented(path):
                 yield start, " ".join(cur), ind; cur = []
     if cur:
         yield start, " ".join(cur), ind
+
+# the hub's own canonical blocks: H5 only with its exact sentence (a loosened H5 line is linted like any other text), and the retry cap
+CANON_BLOCK = re.compile(r"-\s*(\**H5\**\s+" + re.escape(V_.H5_SENTENCE) + r"|\**Regeneration cap\b)")
 
 CANON_SUBS = {
     "Every deliverable is a draft handed back as a file.",
@@ -116,7 +119,7 @@ def sentences(path, hub=False):
     they are the source the other docs must match."""
     canon = False
     for n, block, ind in blocks_indented(path):
-        if hub and re.match(r"-\s*\**(H5|Regeneration cap)\b", block):
+        if hub and CANON_BLOCK.match(block):
             canon = True
             continue
         if hub and canon and ind > 0 and block.startswith("-"):
@@ -237,6 +240,8 @@ if __name__ == "__main__":
                 skip.append(args[i + 1]); i += 2
             elif args[i] == "--hub" and i + 1 < len(args):
                 hub = args[i + 1]; i += 2
+            elif args[i].startswith("-") or folder is not None:
+                print(f"NOT RUN: unexpected argument {args[i]!r} (usage: lint_wording.py <skills-folder> [--hub FILE] [--notes PATH] [--skip PATH])"); sys.exit(3)
             else:
                 folder = args[i]; i += 1
         if not folder:
@@ -252,7 +257,7 @@ if __name__ == "__main__":
         if not any(_is_hub(p, hub) for p in md):
             print(f"NOT RUN: hub file {hub} not found in {root}"); sys.exit(3)
         if not V_.hub_has_h5([p for p in md if _is_hub(p, hub)]):
-            print(f"NOT RUN: hub file {hub} has no H5 definition"); sys.exit(3)
+            print(f"NOT RUN: hub file {hub} has no exact H5 definition"); sys.exit(3)
         missing = [n for n in notes if not os.path.exists(n)]
         if missing:
             print(f"NOT RUN: {missing[0]} does not exist"); sys.exit(3)

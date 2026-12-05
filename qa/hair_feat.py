@@ -35,9 +35,9 @@ def _highlight_hsv():
     import sys as _s
     _s.path.insert(0, here)
     import validate as V_
-    vals = [V_.num(h.get(k, d), "highlight_hsv " + k) for k, d in (("h_min", 8), ("h_max", 32), ("s_min", 50), ("v_min", 100))]
-    if not (0 <= vals[0] <= vals[1] <= 179 and 0 <= vals[2] <= 255 and 0 <= vals[3] <= 255):
-        raise V_.InvalidInput("highlight_hsv out of range (hue 0-179 with h_min <= h_max; s and v 0-255)")
+    vals = [V_.in_range(h.get(k, d), 0, hi, "highlight_hsv " + k) for k, d, hi in (("h_min", 8, 179), ("h_max", 32, 179), ("s_min", 50, 255), ("v_min", 100, 255))]
+    if vals[0] > vals[1]:
+        raise V_.InvalidInput("highlight_hsv: h_min must not exceed h_max")
     return tuple(int(v) for v in vals)
 
 _lm = None

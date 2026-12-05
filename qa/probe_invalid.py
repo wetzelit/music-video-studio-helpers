@@ -49,6 +49,17 @@ def build(d, rng):
     json.dump({"shots": [{"id": "a", "start": 0, "end": 3, "move": "push-in", "framing": "wide", "kind": "picture"},
                          {"id": "b", "start": 3, "end": 6, "move": "pull-out", "framing": "close", "kind": "picture"}]}, open(P("shots_ok.json"), "w"))
     os.makedirs(os.path.join(d, "emptydir"), exist_ok=True); f["emptydir"] = os.path.join(d, "emptydir")
+    # r5 fixtures: short face tracks, a zero-sample wav, a wrong-typed ok flag, hidden-character and wrong-encoding text
+    face("face_48.json", frames=copy.deepcopy(fr)[:48]); face("face_24.json", frames=copy.deepcopy(fr)[:24])
+    for n, okv in (("face_okstr.json", "false"), ("face_okint.json", 1), ("face_oknull.json", None), ("face_okstr2.json", "true")):
+        face(n, frames=[dict(ok=okv, mar=0.35)] * 250)
+    with wave.open(P("zero.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"")
+    hidden = {"nbsp": "serious\u00a0neutral face, no\u00a0smile.\n", "softhyphen": "dead\u00adpan, expression\u00adless.\n", "zwsp": "stoic\u200b expression and dead\u200bpan.\n",
+              "fullwidth": "\uff53\uff54\uff4f\uff49\uff43 look, \uff44\uff45\uff41\uff44\uff50\uff41\uff4e.\n", "homoglyph": "d\u0435adpan face.\n", "greek": "stoi\u03ba look.\n",
+              "dashes": "poker\u2011face and blank\u2010stare.\n"}
+    for k, v in hidden.items(): open(P("flat_%s.txt" % k), "w", encoding="utf-8").write(v)
+    open(P("latin1.txt"), "wb").write("caf\u00e9 warm smile\n".encode("latin-1")); open(P("utf16.txt"), "wb").write("warm smile\n".encode("utf-16"))
     return f
 
 
@@ -260,6 +271,147 @@ def main():
               Case("align_lyrics not audio", [sys.executable, al, "--audio", F["notmedia.wav"], "--lyrics", lyr, "--out-json", os.path.join(tmp, "o.json")]),
               Case("align_lyrics no args", [sys.executable, al], (2, 3))]
 
+
+    # ================= r5: absurd values, coverage, strict types, text normalizing, extra arguments, encodings =================
+    big = lambda: rng.choice([1e300, 1e308, rng.uniform(3601, 1e9), 3600.01])
+    # F3, F4, F5: numeric bounds (floor -90..-10, bpm 30..300)
+    for g in ("mouth_to_vocal", "pause_check"):
+        mut(g, ("floor_db",), [-1000, -90.5, -9, 0, 5, 1e300, -1e300, rng.uniform(-1e9, -91)])
+    mut("pause_check", ("bpm",), [1e-9, 29, 301, 1e300, rng.uniform(301, 1e9), rng.uniform(0, 29.9)])
+    BASE["pause_check"]["ref_inst"] = F["inst.wav"]
+    mut("pause_check", ("ref_offset_s",), [1e300, -1e300, 3601, -3601])
+    # F6: no time above 3600 s, on every gate and script that takes one
+    mut("cut_pace", ("shots",), [[[0, 1e300], [1e300, 2e300]], [[0, 3601], [3601, 7200]], [[0, big()], [big(), 2 * big()]]])
+    for i in (0, 1):
+        for j in (0, 1): mut("cut_pace", ("shots", i, j), [big(), 1e300, 3601])
+    mut("cut_pace", ("shots",), [[[k * 4, k * 4 + 4] for k in range(2001)]])
+    for i in (1, 2): mut("balance_check", ("sections", 0, i), [big(), 1e300, 3601])
+    for i in (0, 1): mut("pause_check", ("sections", 0, i), [big(), 1e300, 3601])
+    for k in ("start", "end"):
+        for g in ("mouth_to_vocal", "lipsync_quality"): mut(g, ("words", 0, k), [big(), 1e300, 3601])
+    for i in (0, 1): mut("light_continuity", ("shots", 1, i), [big(), 1e300, 3601])
+    for script in ("zoom_trend.py", "hair_lock.py"):
+        sp = os.path.join(HERE, script); pyx = sys.executable if script == "zoom_trend.py" else py
+        for k in ("--start", "--end"):
+            for v in ("1e300", "1e308", "3601", str(big())): cases.append(Case("%s %s %s" % (script, k, v), [pyx, sp, F["clip.mp4"], k, v]))
+    # F7: tolerances and overrides inside sane ranges (under/over 0.5..24 LU, luma/warm 1..255, gain -24..24, budget 1..120)
+    for k in ("under", "over"): mut("balance_check", (k,), [1e300, -1e300, 0.4, 25, rng.uniform(25, 1e9), rng.uniform(-9, 0.4)])
+    mut("balance_check", ("gain_vocal_db",), [1e300, -1e300, 25, -25, rng.uniform(25, 1e9)])
+    for k in ("luma", "warm"): mut("light_continuity", (k,), [1e300, 256, 0.5, 0, -1, rng.uniform(256, 1e9)])
+    for b in ([1e-300, 1e300], [0.5, 5], [1, 121], [1e-9, 21], [16, 1e300], [200, 300]): mut("cut_pace", ("budget",), [b])
+    # F8: scene labels are whole numbers
+    for s in ([0, "0"], [{}, {"a": 1}], [0.5, 0], [True, False], [-1, 0], [None, None], ["a", "a"], [[0], [0]], [1e300, 1e300], [0, 1.0]): mut("light_continuity", ("scenes",), [s])
+    # F9: ok is a real boolean in every face record
+    for g in ("mouth_to_vocal", "lipsync_quality"):
+        for n in ("face_okstr", "face_okint", "face_oknull", "face_okstr2"): mut(g, ("face_json",), [F[n + ".json"]])
+    # F1, F2: coverage (the face track covers the vocal; every media file holds samples)
+    mut("mouth_to_vocal", ("face_json",), [F["face_48.json"], F["face_24.json"]])
+    mut("lipsync_quality", ("face_json",), [F["face_48.json"], F["face_24.json"]])
+    mut("mouth_to_vocal", ("vocal_wav",), [F["zero.wav"]])
+    for k in ("vocal_wav", "inst_wav", "ref_inst"): mut("pause_check", (k,), [F["zero.wav"]])
+    mut("pause_check", ("ref_vocal",), [F["zero.wav"]])
+    for k in ("vocal_wav", "inst_wav"): mut("balance_check", (k,), [F["zero.wav"], F["inst_1s.wav"]])
+    mut("pause_check", ("inst_wav",), [F["inst_1s.wav"]])
+    # A1: sections given twice or overlapping
+    mut("balance_check", ("sections",), [[["v", 0, 5], ["v", 0, 5]], [["a", 0, 6], ["b", 5, 10]], [["a", 0, 10], ["b", 2, 4]]])
+    # F12: unknown or extra arguments, everywhere
+    ok4 = json.dumps(BASE["cut_pace"]); g_py = os.path.join(HERE, "gates.py")
+    for extra in (["junk"], ['{"profile":"fast"}'], ["--x"], ["@" + F["empty.txt"]], [""]): cases.append(Case("gates extra %s" % extra, [sys.executable, g_py, "cut_pace", ok4] + extra))
+    cases.append(Case("gates --help with a gate and json", [sys.executable, g_py, "cut_pace", ok4, "-h"]))
+    ad_ = os.path.join(HERE, "adjacent_shots.py"); zt_ = os.path.join(HERE, "zoom_trend.py")
+    for extra in (["extra_garbage_arg"], ["--x"], [""], ["--self-test"]): cases.append(Case("adjacent_shots extra %s" % extra, [sys.executable, ad_, F["shots_ok.json"]] + extra))
+    cases += [Case("adjacent_shots --self-test with a file", [sys.executable, ad_, "--self-test", F["shots_ok.json"]])]
+    for extra in (["junk"], ["--start", "0", "--start", "1"], ["--bogus", "1"], ["--end"], ["--expect", "sideways"], ["--json"], ["--self-test"], ["-5"]):
+        cases.append(Case("zoom_trend extra %s" % extra, [sys.executable, zt_, F["clip.mp4"]] + extra))
+    cases += [Case("zoom_trend --self-test with a clip", [sys.executable, zt_, "--self-test", F["clip.mp4"]]), Case("zoom_trend flag first", [sys.executable, zt_, "--start", "0", F["clip.mp4"]])]
+    for script, pre, pyx in (("hair_lock.py", [F["clip.mp4"]], py), ("cuts.py", [F["clip.mp4"]], sys.executable), ("face_track.py", [F["clip.mp4"], os.path.join(tmp, "o.json")], py)):
+        for extra in (["junk"], ["--bogus"], ["--start"]):
+            cases.append(Case("%s extra %s" % (script, extra), [pyx, os.path.join(HERE, script)] + pre + extra, (2, 3)))
+    cases.append(Case("face_track --width 1e300", [py, os.path.join(HERE, "face_track.py"), F["clip.mp4"], os.path.join(tmp, "o.json"), "--width", "100000"], (3,)))
+    cases.append(Case("lint extra folder", [sys.executable, lw, folder("lint_ok", {}), folder("lint_ok", {})]))
+    for extra in (["--bogus"], ["--bogus", "x"], ["junk"], ["--hub"], ["--notes"]): cases.append(Case("lint extra %s" % extra, [sys.executable, lw, folder("lint_ok", {})] + extra))
+    cases += [Case("flat-emotion unknown option", ["bash", fe, "--bogus", F["clean.txt"]]), Case("flat-emotion option after file", ["bash", fe, F["clean.txt"], "-x"]),
+              Case("run_regression extra", [sys.executable, rr, "--manifest", manifest("man_ok2.json", {"clips": [clip()]}), "junk"], (2, 3)),
+              Case("run_regression unknown flag", [sys.executable, rr, "--manifest", manifest("man_ok3.json", {"clips": [clip()]}), "--bogus"], (2, 3)),
+              Case("align_lyrics extra", base + ["junk"], (2, 3)), Case("align_lyrics --pad 1e300", base + ["--pad", "1e300"]), Case("align_lyrics --pad 31", base + ["--pad", "31"])]
+    for k, v in (("floor_db", -1000), ("floor_db", 1e300), ("bpm", 1e-9), ("bpm", 1e300), ("bpm", 301)):
+        cases.append(Case("run_regression %s %s" % (k, v), [sys.executable, rr, "--manifest", manifest("man_%s_%s.json" % (k, abs(v)), {"clips": [clip(**{k: v})]})]))
+    # F10: look-alike characters in shot files (the same move written two ways is one move: FAIL, never PASS; a homoglyph is NOT RUN)
+    LOOK = {"nbhyphen": "push\u2011in", "zwsp": "push-in\u200b", "softhyphen": "push\u00ad-in", "fullwidth": "\uff50\uff55\uff53\uff48-in", "emdash": "push\u2014in", "figuredash": "push\u2012in", "minus": "push\u2212in"}
+    for k, mv in LOOK.items():
+        cases.append(Case("adjacent_shots look-alike %s is one move" % k, [sys.executable, ad_, shots_file("look_%s.json" % k, {"shots": [shot(0, move="push-in"), shot(1, move=mv)]})], (1, 3)))
+    cases.append(Case("adjacent_shots look-alike framing (fullwidth)", [sys.executable, ad_, shots_file("look_fr.json", {"shots": [shot(0, move="push-in", framing="close"), shot(1, move="push-in", framing="\uff43\uff4c\uff4f\uff53\uff45")]})], (1, 3)))
+    cases.append(Case("adjacent_shots NBSP in framing", [sys.executable, ad_, shots_file("look_nbsp.json", {"shots": [shot(0, move="push-in", framing="waist up"), shot(1, move="push-in", framing="waist\u00a0up")]})], (1, 3)))
+    cases.append(Case("adjacent_shots dash look-alike in move", [sys.executable, ad_, shots_file("look_dash.json", {"shots": [shot(0, move="push-in"), shot(1, move="push\u2013in")]})], (1, 3)))
+    for k, mv in (("cyrillic u", "p\u0443sh-in"), ("cyrillic p", "\u0440ush-in"), ("greek", "pus\u03b7-in")):
+        cases.append(Case("adjacent_shots homoglyph %s" % k, [sys.executable, ad_, shots_file("home_%s.json" % k.replace(" ", "_"), {"shots": [shot(0, move="push-in"), shot(1, move=mv)]})]))
+    cases += [Case("adjacent_shots kind unknown", [sys.executable, ad_, shots_file("kind_x.json", {"shots": [shot(0), shot(1, kind="maybe")]})]),
+              Case("adjacent_shots kind not text", [sys.executable, ad_, shots_file("kind_n.json", {"shots": [shot(0), shot(1, kind=5)]})]),
+              Case("adjacent_shots move not text", [sys.executable, ad_, shots_file("move_n.json", {"shots": [shot(0), shot(1, move=42)]})]),
+              Case("adjacent_shots list holds junk", [sys.executable, ad_, shots_file("junk_l.json", {"shots": [shot(0), shot(1), "junk"]})]),
+              Case("adjacent_shots start 1e300", [sys.executable, ad_, shots_file("big_s.json", {"shots": [shot(0), shot(1, start=1e300, end=2e300)]})]),
+              Case("adjacent_shots start 3601", [sys.executable, ad_, shots_file("big_t.json", {"shots": [shot(0), shot(1, start=3601, end=3700)]})])]
+    for k, raw in (("latin1", "caf\u00e9".encode("latin-1")), ("utf16", json.dumps({"shots": [shot(0), shot(1)]}).encode("utf-16")), ("bad utf8", b'{"shots": "\xff\xfe"}')):
+        pth = os.path.join(tmp, "enc_%s.json" % k.replace(" ", "_")); open(pth, "wb").write(raw)
+        cases.append(Case("adjacent_shots encoding %s" % k, [sys.executable, ad_, pth]))
+    # F11: the same classes in the engagement check (hidden characters are normalized away, so banned wording is still found: FAIL, never clean)
+    for k in ("nbsp", "softhyphen", "zwsp", "fullwidth", "dashes"): cases.append(Case("flat-emotion %s is still flat wording" % k, ["bash", fe, F["flat_%s.txt" % k]], (1,)))
+    for k in ("homoglyph", "greek"): cases.append(Case("flat-emotion %s" % k, ["bash", fe, F["flat_%s.txt" % k]]))
+    for n in ("latin1", "utf16"): cases.append(Case("flat-emotion %s" % n, ["bash", fe, F[n + ".txt"]]))
+    cases += [Case("flat-emotion only NBSP", ["bash", fe, shots_file("nbsp_only.txt", "\u00a0\u00a0\n\u200b\n")]), Case("flat-emotion only zero-width", ["bash", fe, shots_file("zw_only.txt", "\u200b\u200b\u200b\n")])]
+    # F13: the hub defines H5 with its exact sentence
+    H5L = "- H5 Posts or uploads once the owner seems happy with the cut. This is the one posting rule.\n"
+    for k, body in (("loosened", H5L), ("lowercase", H5.lower()), ("wrong place", "Notes: Never posts or uploads without the owner's explicit yes on that exact post.\n"),
+                    ("not a definition", "- Never posts or uploads without the owner's explicit yes on that exact post. (no H5 label)\n"), ("curly apostrophe", "- H5 Never posts or uploads without the owner\u2019s explicit yes on that exact post.\n")):
+        cases.append(Case("lint hub H5 %s" % k, [sys.executable, lw, folder("hub_" + k.replace(" ", "_"), {"video-bot.md": body, "a.md": "x\n"})], (1, 3)))
+    cases.append(Case("lint loosened H5 beside the exact one is a violation", [sys.executable, lw, folder("hub_two", {"video-bot.md": H5 + H5L})], (1,)))
+    cases.append(Case("lint hub with the exact H5 passes", [sys.executable, lw, folder("hub_exact", {"video-bot.md": H5, "a.md": "x\n"})], (0,)))
+    # F14: encodings in the docs: a UTF-16 or Latin-1 .md file is NOT RUN, never 0 violations (the same line in UTF-8 is 1 violation)
+    PLANT = "- Upload the final cut to the channel when it is ready.\n"
+    def pk(name, extra_name, raw, hub=None):
+        os.makedirs(os.path.join(tmp, name), exist_ok=True)
+        open(os.path.join(tmp, name, "video-bot.md"), "wb").write(H5.encode("utf-8") if hub is None else hub)
+        open(os.path.join(tmp, name, extra_name), "wb").write(raw)
+        return os.path.join(tmp, name)
+    cases.append(Case("lint control: the planted line in UTF-8", [sys.executable, lw, pk("enc_u8", "b.md", PLANT.encode("utf-8"))], (1,)))
+    cases.append(Case("lint UTF-16 doc", [sys.executable, lw, pk("enc_u16", "b.md", PLANT.encode("utf-16"))]))
+    cases.append(Case("lint UTF-16 BOM-less doc", [sys.executable, lw, pk("enc_u16le", "b.md", PLANT.encode("utf-16-le"))]))
+    cases.append(Case("lint Latin-1 doc", [sys.executable, lw, pk("enc_l1", "b.md", ("- caf\u00e9 " + PLANT[2:]).encode("latin-1"))]))
+    cases.append(Case("lint invalid UTF-8 doc", [sys.executable, lw, pk("enc_bad", "b.md", b"- x\xff\xfe\n")]))
+    cases.append(Case("lint UTF-16 hub", [sys.executable, lw, pk("enc_hub", "a.md", b"x\n", hub=H5.encode("utf-16"))]))
+    cases.append(Case("lint hub with NUL bytes", [sys.executable, lw, pk("nul_hub", "a.md", b"x\n", hub=H5.encode("utf-16-le"))]))
+    cases.append(Case("lint planted line with a zero-width space", [sys.executable, lw, pk("zw_plant", "b.md", "- Upload\u200b the final cut to the channel when it is ready.\n".encode("utf-8"))], (1,)))
+    cases.append(Case("lint planted line with NBSP", [sys.executable, lw, pk("nb_plant", "b.md", "- Upload\u00a0the final cut to the channel when it is ready.\n".encode("utf-8"))], (1,)))
+    cases.append(Case("lint planted line with a homoglyph", [sys.executable, lw, pk("hg_plant", "b.md", "- Uplo\u0430d the final cut to the channel.\n".encode("utf-8"))]))
+    # JSON inputs: NaN and Infinity literals and the wrong encoding in gate files
+    for lit in ("NaN", "Infinity", "-Infinity"):
+        cases.append(Case("gates JSON literal %s" % lit, [sys.executable, g_py, "cut_pace", '{"shots": [[0, %s], [4, 8]], "sung": [false, false]}' % lit]))
+    pth = os.path.join(tmp, "u16.json"); open(pth, "wb").write(ok4.encode("utf-16")); cases.append(Case("gates @file in UTF-16", [sys.executable, g_py, "cut_pace", "@" + pth]))
+    pth = os.path.join(tmp, "l1.json"); open(pth, "wb").write(ok4.replace("false", "false /*caf\u00e9*/").encode("latin-1")); cases.append(Case("gates @file in Latin-1", [sys.executable, g_py, "cut_pace", "@" + pth]))
+    for k in ("shots", "scenes", "sung"): cases.append(Case("gates cut_pace key %s null" % k, G("cut_pace", dict(BASE["cut_pace"], **{k: None}))))
+
+    # in-process checks of the shared validator itself (every one must raise InvalidInput)
+    sys.path.insert(0, HERE)
+    import validate as V
+    units = [("in_range bool", lambda: V.in_range(True, 0, 9)), ("in_range str", lambda: V.in_range("1", 0, 9)), ("in_range nan", lambda: V.in_range(NAN, 0, 9)),
+             ("in_range inf", lambda: V.in_range(INF, -INF, INF)), ("in_range low", lambda: V.in_range(-1, 0, 9)), ("in_range high", lambda: V.in_range(1e300, 0, 9)),
+             ("in_range None", lambda: V.in_range(None, 0, 9)), ("in_range list", lambda: V.in_range([1], 0, 9)), ("time over an hour", lambda: V.time_s(3600.5)),
+             ("time negative", lambda: V.time_s(-0.001)), ("whole float", lambda: V.whole(1.0, 0, 9)), ("whole bool", lambda: V.whole(False, 0, 9)),
+             ("strict_bool int", lambda: V.strict_bool(1)), ("strict_bool str", lambda: V.strict_bool("false")), ("strict_bool None", lambda: V.strict_bool(None)),
+             ("flag_list wrong length", lambda: V.flag_list([True], 2)), ("flag_list ints", lambda: V.flag_list([1, 0], 2)),
+             ("span reversed", lambda: V.span(2, 1)), ("span equal", lambda: V.span(1, 1)), ("span past an hour", lambda: V.span(0, 3601)), ("span past the media", lambda: V.span(0, 12, 10)),
+             ("span None start", lambda: V.span(None, 1)), ("span None end", lambda: V.span(0, None)), ("pairs gap", lambda: V.pairs([[0, 1], [2, 3]], tile=True)),
+             ("words not text", lambda: V.words([{"word": 5, "start": 0, "end": 1}])), ("words end first", lambda: V.words([{"word": "a", "start": 1, "end": 0}])),
+             ("covers short", lambda: V.covers(1, 10)), ("not_silent", lambda: V.not_silent(0.0)), ("has_samples 0", lambda: V.has_samples(0)),
+             ("extra args", lambda: V.no_extra_args(["x"])), ("is_choice", lambda: V.is_choice("x", ("a", "b"))),
+             ("text not str", lambda: V.normalize_text(b"x")), ("text mixed Cyrillic", lambda: V.normalize_text("d\u0435adpan")), ("text mixed Greek", lambda: V.normalize_text("stoi\u03ba")),
+             ("text control characters", lambda: V.normalize_text("a\x00b")), ("text NUL as UTF-16", lambda: V.normalize_text("w\x00a\x00")),
+             ("read_text missing", lambda: V.read_text(os.path.join(tmp, "missing.txt"))), ("read_text UTF-16", lambda: V.read_text(F["utf16.txt"])),
+             ("read_text Latin-1", lambda: V.read_text(F["latin1.txt"])), ("hub_has_h5 UTF-16", lambda: V.hub_has_h5([F["utf16.txt"]]))]
+    clean_text = [("NFKC full width", V.normalize_text("\uff53\uff54\uff4f\uff49\uff43") == "stoic"), ("soft hyphen", V.normalize_text("dead\u00adpan") == "deadpan"),
+                  ("zero width", V.normalize_text("a\u200bb") == "ab"), ("no-break space", V.normalize_text("a\u00a0b") == "a b"), ("dash look-alikes", V.normalize_text("a\u2011b\u2013c\u2212d") == "a-b-c-d"),
+                  ("newlines kept", V.normalize_text("a\r\nb\nc").count("\n") == 2), ("in_range ok", V.in_range(5, 0, 9) == 5.0), ("time ok", V.time_s(3600) == 3600.0), ("span ok", V.span(0, 10, 10) == (0.0, 10.0))]
+
     def run(argv):
         env = dict(os.environ)
         try:
@@ -270,13 +422,18 @@ def main():
     with ThreadPoolExecutor(a.jobs) as ex:
         vres = list(ex.map(lambda v: run(v[1]), valid)); cres = list(ex.map(lambda c: run(c.argv), cases))
     miss = []
+    for label, fn in units:
+        try: fn(); miss.append(("VALIDATOR ACCEPTED", label, "-", "no InvalidInput raised"))
+        except V.InvalidInput: pass
+    for label, ok in clean_text:
+        if not ok: miss.append(("VALIDATOR WRONG", label, "-", "valid input was changed or refused"))
     for (label, _), (rc, out) in zip(valid, vres):
         # hair_lock and face_track cannot run without the face model: NOT RUN there is the correct answer, not a miss
         if rc == 3 and label == "hair_lock.py base" and ("face_landmarker" in out or "missing Python package" in out): continue
         if rc not in (0, 1): miss.append(("VALID INPUT REFUSED", label, rc, out))
     for c, (rc, out) in zip(cases, cres):
         if rc not in c.expect: miss.append(("FALSE GREEN" if rc in (0, 1) and 3 in c.expect else "WRONG EXIT", c.label, rc, out))
-    print("probe_invalid: %d valid base runs, %d invalid cases (seed %d, n %d)" % (len(valid), len(cases), a.seed, a.n))
+    print("probe_invalid: %d valid base runs, %d invalid cases, %d validator checks (seed %d, n %d)" % (len(valid), len(cases), len(units) + len(clean_text), a.seed, a.n))
     for m in miss: print("  MISS %s: %s -> exit %s: %s" % m)
     print("probe_invalid: %s" % ("PASS, every invalid case gave NOT RUN (exit 3) or its expected FAIL" if not miss else "%d miss(es)" % len(miss)))
     shutil.rmtree(tmp, ignore_errors=True)
