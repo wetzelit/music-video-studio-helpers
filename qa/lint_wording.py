@@ -91,7 +91,7 @@ BENIGN = [
 BENIGN_RE = re.compile("|".join(BENIGN), re.I)
 
 def blocks(path):
-    """yield (first_line_number, text): wrapped lines are joined; a bullet, numbered item, table row or heading starts a new block."""
+    """yield (first_line_number, text): wrapped lines are joined; a bullet (`-`, `*` or `+` followed by a space), numbered item, table row or heading (`#` followed by a space) starts a new block; a line that starts with bold or italic text continues the block."""
     for n, text, _indent in blocks_indented(path):
         yield n, text
 
@@ -101,7 +101,7 @@ def blocks_indented(path):
     one_line = path.endswith(".json")      # JSON: each line is its own block, so a reported line number is the real line
     for n, line in enumerate(V_.read_text(path).split("\n"), 1):     # strict UTF-8 and the shared normalizer; anything else is NOT RUN
         t = line.strip()
-        starts_new = (not t) or one_line or bool(re.match(r"(-|\*|\d+\.|\||#|---)", t))
+        starts_new = (not t) or one_line or bool(re.match(r"([-*+](\s|$)|\d+[.)](\s|$)|\||#{1,6}(\s|$)|---)", t))
         if starts_new and cur:
             yield start, " ".join(cur), ind; cur = []
         if t:

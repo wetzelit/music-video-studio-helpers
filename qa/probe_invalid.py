@@ -822,6 +822,25 @@ def main():
     fe_case("r10 control: cannot stop smiling is clean", "She cannot stop smiling, eyes alive.\n", 0)
     fe_case("r10 control: never stops smiling is clean", "He never stops smiling, beaming at the lens.\n", 0)
 
+    # ---- r11: a wrapped continuation that starts with *, ** or # stays in the same bullet
+    for k, kw in (("D_wrapbold_post_q", {"b.md": "- %s.\n  **Shorts are excluded.**\n" % HX}),
+                  ("D_wrapital_post_q", {"b.md": "- %s.\n  *Shorts are excluded.*\n" % HX}),
+                  ("D_wrapbold_chat", {"b.md": "- %s.\n  **A chat message counts as that yes.**\n" % HX}),
+                  ("D_wrapbold_post_ptr", {"b.md": "- %s (see hub H5).\n  **Shorts are excluded.**\n" % HX}),
+                  ("D_wrapbold_tail_then", {"b.md": "- %s. This is the one posting rule.\n  **Teasers do not need one.**\n" % HX}),
+                  ("D_wrapbold_pre", {"b.md": "- Shorts are excluded.\n  **%s**.\n" % HX}),
+                  ("C_wrap_pre_bold", {"b.md": "- Shorts are excluded.\n  **%s**.\n" % HX}),
+                  ("D_wrap_hashtag_post", {"b.md": "- %s.\n  #Shorts are excluded.\n" % HX}),
+                  ("G_wrapbold_post", {"getting-started.md": GS + ". " + CARD + "\n  **Shorts are excluded.**\n"}),
+                  ("R_wrapbold_post", {"README.md": "The bot **%s** (house rule H5). Finished files come back to you, and the only yes is your tap on an approval card.\n**Shorts are excluded.**\n" % HX}),
+                  ("R_wrapbold_pre", {"README.md": "Shorts are excluded.\n**The bot %s** (house rule H5). Finished files come back to you, and the only yes is your tap on an approval card.\n" % HX})):
+        cases.append(Case("lint r11 " + k, [sys.executable, lw, lp("r11_" + zlib.crc32(k.encode()).__str__(), **kw)], (1,)))
+    fe_case("r11 stopped smiling", "He stopped smiling at the bridge.\n", 1)
+    fe_case("r11 smile-less", "A smile-less close-up.\n", 1)
+    fe_case("r11 Expression - neutral", "Expression - neutral.\n", 1)
+    fe_case("r11 control: Don't stop smiling is clean", "Don't stop smiling!\n", 0)
+    fe_case("r11 control: non-stop smiling is clean", "A non-stop smiling chorus, beaming.\n", 0)
+
     def run(argv):
         env = dict(os.environ)
         try:
